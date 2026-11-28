@@ -1,0 +1,665 @@
+panel,plot,kind,label,x,y,z
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.35,24.685228591292415,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.345,24.682528256268533,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.34,24.682686843638955,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.335,24.685878937995092,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.33,24.692290780929564,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.325,24.70212087960357,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.32,24.71557978429041,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.315,24.73293767888298,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.31,24.72458621564841,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.305,24.620530853798286,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.3,24.415998936501797,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.295,24.10883811586171,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.29,23.696590745644812,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.285,23.17649686245826,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.28,22.545494476571115,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.275,21.800227423536263,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.27,20.937094235107455,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.265,19.952278236247547,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.26,18.841360738533787,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.255,17.72443489869372,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.25,16.793347741053946,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.245,16.053875019369837,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.24,15.508767624157002,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.235,15.160929957142324,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.23,15.013300377264576,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.225,15.068841503364212,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.22,15.330602573617321,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.215,15.801746417389237,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.21,16.485697663628642,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.205,17.386098105428363,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.2,18.31168044517579,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.195,19.062480461649898,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.19,19.640058799701862,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.185,20.045288298908044,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.18,20.277782741798852,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.175,20.335978952364574,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.17,20.217200246289558,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.165,19.91779734120964,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.16,19.4335354813585,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.155,18.75977026782012,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.15,17.8944168305857,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.145,17.04017807841154,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.14,16.340827835058917,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.135,15.796314631830185,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.13,15.407629913838786,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.125,15.176210940105705,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.12,15.103882887468561,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.115,15.19292097099821,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.11,15.446150013017803,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.105,15.866836356989268,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.1,16.458759159746286,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.095,17.217486771019242,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.09,17.90671077661732,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.085,18.41682107350931,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.08,18.749152535287244,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.075,18.903021894200545,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.07,18.87598911902111,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.065,18.663893324656843,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.06,18.260967287318273,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.055,17.660188224908698,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.05,16.854023025532484,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.045,15.834687780369485,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.04,14.616958550622874,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.035,13.505340946978967,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.03,12.59633413877427,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.025,11.892198646928799,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.02,11.395346469785595,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.015,11.108321986871541,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.01,11.033871715078336,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",-0.005,11.175413666587739,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.0,11.537689736515453,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.005,12.126757502195233,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.01,12.950452327223614,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.015,13.977266688612474,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.02,14.890327743830387,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.025,15.631567559810966,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.03,16.203249150019552,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.035,16.602683253828776,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.04,16.822364985292086,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.045,16.850887323356506,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.05,16.674002471093974,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.055,16.27625966059644,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.06,15.642560458761151,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.065,14.757932119898618,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.07,13.668107886038028,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.075,12.664967201411374,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.08,11.788461352105926,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.085,11.042307388103138,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.09,10.430245689063037,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.095,9.956210447248859,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.1,9.624273131800367,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.105,9.438962832730457,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.11,9.405484864226667,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.115,9.529387552500983,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.12,9.817130360817341,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.125,10.233404201067824,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.13,10.647659344140118,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.135,11.05971494027535,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.14,11.476343791019852,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.145,11.900288125909775,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.15,12.330208314177552,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.155,12.7615746010836,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.16,13.18798419514172,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.165,13.603573124645763,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.17,14.004374826724375,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.175,14.387670917629828,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.18,14.738132913135619,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.185,15.024174347777592,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.19,15.242323678186493,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.195,15.390374533467238,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.2,15.466319379063698,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.205,15.46834579712596,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.21,15.39485955383071,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.215,15.244509832019299,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.22,15.015929974140619,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.225,14.707415939958784,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.23,14.316887429655246,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.235,13.891678241109936,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.24,13.505904876987355,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.245,13.16110974403859,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.25,12.858136463021427,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.255,12.598011932856867,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.26,12.381938565963912,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.265,12.211325036742975,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.27,12.087822723890417,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.275,12.013265020529786,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.28,11.989617183652053,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.285,12.01883233652211,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.29,12.076691016807088,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.295,12.137498001563644,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.3,12.202048624674628,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.305,12.270839738316845,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.31,12.344139708154822,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.315,12.4219956655675,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.32,12.504221622929334,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.325,12.590412305135857,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.33,12.680120329107863,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.335,12.772951714614782,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.34,12.86856077454002,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.345,12.966643282902934,NaN
+1,1,lines,"AH, 12 knots (0.0 bp)",0.35,13.066930596996643,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.35,22.393436921278635,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.3375,22.07104211151695,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.325,21.74779212426992,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.3125,21.42369945558766,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.3,21.098776852449568,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.2875,20.77303613247549,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.275,20.38020252543629,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.2625,19.669273277669745,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.25,18.978561978585294,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.2375,18.31817895134954,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.225,17.982764596517235,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.2125,17.671145487468582,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.2,17.382657605346655,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.1875,17.385880337769365,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.175,17.47881399263354,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.1625,17.60248161321209,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.15,17.536610341703057,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.1375,17.365503641347704,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.125,17.186540378142432,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.1125,16.990448215011728,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.1,16.773043679884342,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.0875,16.544410991544463,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.075,16.272742912511667,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.0625,15.904503350102841,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.05,15.539126894794691,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.0375,14.970056196628923,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.025,13.709171796761547,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",-0.0125,12.698517801027197,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.0,11.887000626317246,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.0125,12.439304218894515,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.025,13.08255205829942,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.0375,13.716563951930638,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.05,14.090343244098142,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.0625,14.48688356188647,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.075,13.819008302542931,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.0875,11.903371124588128,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.1,10.728575153140977,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.1125,10.482368398401645,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.125,10.798123955764535,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.1375,11.13192460861111,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.15,11.76799056763539,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.1625,12.608255223235453,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.175,13.560600918983207,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.1875,13.6431383182031,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.2,13.621661789332496,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.2125,13.61611462973173,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.225,13.598479603774635,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.2375,13.603835110668083,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.25,13.552559362762388,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.2625,13.321451974397636,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.275,13.181889912899983,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.2875,13.247186161851774,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.3,13.518501504679517,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.3125,13.797976526050324,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.325,14.086173630183065,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.3375,14.383546070184593,NaN
+1,2,lines,"CVI, 15 knots, λ = 10⁻⁴ (0.5 bp)",0.35,14.690438510339282,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.35,22.23641272031426,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.3375,21.507454068008894,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.325,20.83293703463833,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.3125,20.401459368922467,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.3,19.99354905708279,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.2875,19.608373550173308,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.275,19.245154007177366,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.2625,18.903164544704087,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.25,18.58173159251105,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.2375,18.280233357069754,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.225,17.99809939120286,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.2125,17.734810273983644,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.2,17.5459066840915,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.1875,17.419843173691593,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.175,17.30870530873167,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.1625,17.209180707320844,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.15,17.11804480504447,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.1375,17.032151693742353,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.125,16.9484200163706,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.1125,16.863813936862122,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.1,16.775319111804247,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.0875,16.431999762495114,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.075,16.00705116784911,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.0625,15.550809041152567,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.05,15.05807099966074,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.0375,14.521782209176928,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.025,13.932033313194806,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",-0.0125,13.274245013695612,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.0,13.097836910556627,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.0125,13.056537432898436,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.025,13.013733289801294,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.0375,12.973811020370066,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.05,12.941165046517025,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.0625,12.853818686039462,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.075,12.45551273338088,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.0875,12.04853922467257,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.1,11.629931162684269,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.1125,11.194723958712222,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.125,11.020256566592783,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.1375,11.433452981220494,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.15,11.839583273369596,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.1625,12.21725776437185,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.175,12.547851612043031,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.1875,12.918804726889604,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.2,13.237650572537293,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.2125,13.516073135701893,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.225,13.771062498076914,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.2375,14.01769055897104,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.25,14.033296130476092,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.2625,13.83018102924252,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.275,13.637216799947922,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.2875,13.447275005752463,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.3,13.251568341628172,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.3125,13.057672985985652,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.325,13.159982663435384,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.3375,13.25387326773445,NaN
+1,3,lines,"Exp. spline, no penalty (5.1 bp)",0.35,13.339652412167533,NaN
+1,4,linesegments,,-0.263918936252594,8.0,NaN
+1,4,linesegments,,-0.263918936252594,9.5,NaN
+1,4,linesegments,,-0.20676051080226898,8.0,NaN
+1,4,linesegments,,-0.20676051080226898,9.5,NaN
+1,4,linesegments,,-0.15269330143928528,8.0,NaN
+1,4,linesegments,,-0.15269330143928528,9.5,NaN
+1,4,linesegments,,-0.10140000283718109,8.0,NaN
+1,4,linesegments,,-0.10140000283718109,9.5,NaN
+1,4,linesegments,,-0.05260983482003212,8.0,NaN
+1,4,linesegments,,-0.05260983482003212,9.5,NaN
+1,4,linesegments,,-0.006089820060878992,8.0,NaN
+1,4,linesegments,,-0.006089820060878992,9.5,NaN
+1,4,linesegments,,0.038361940532922745,8.0,NaN
+1,4,linesegments,,0.038361940532922745,9.5,NaN
+1,4,linesegments,,0.08092155307531357,8.0,NaN
+1,4,linesegments,,0.08092155307531357,9.5,NaN
+1,4,linesegments,,0.1609642654657364,8.0,NaN
+1,4,linesegments,,0.1609642654657364,9.5,NaN
+1,4,linesegments,,0.23507224023342133,8.0,NaN
+1,4,linesegments,,0.23507224023342133,9.5,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.35,21.736923781765917,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.345,21.715534768570198,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.34,21.695079456642024,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.335,21.67560206165859,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.33,21.65714917465482,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.325,21.639769858052055,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.32,21.62351560250335,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.315,21.608448061140116,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.31,21.58976507687068,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.305,21.556129391410693,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.3,21.506861766909545,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.295,21.441717343692115,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.29,21.360409628240532,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.285,21.262611441981296,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.28,21.14795470015469,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.275,21.016030580576643,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.27,20.866397829301864,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.265,20.698588877267998,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.26,20.51207922453468,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.255,20.315323951045904,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.25,20.12188241102708,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.245,19.931824753938308,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.24,19.745015573412438,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.235,19.561350175350636,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.23,19.38074956383953,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.225,19.203159158000727,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.22,19.028547174264357,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.215,18.856895721539544,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.21,18.688193382301105,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.205,18.52243768596635,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.2,18.362183219749227,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.195,18.21014141215005,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.19,18.066417004484094,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.185,17.93112745543111,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.18,17.804409946067242,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.175,17.686420801420624,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.17,17.57733597645744,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.165,17.4773518388956,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.16,17.386686373834532,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.155,17.305582838851933,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.15,17.23418553804848,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.145,17.163787295302825,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.14,17.088285723690174,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.135,17.00783207989703,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.13,16.922538792639603,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.125,16.832503103530364,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.12,16.737810152480055,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.115,16.638534501641892,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.11,16.534742421146408,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.105,16.42649743159684,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.1,16.313863966703163,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.095,16.196907010034316,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.09,16.075629907466045,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.085,15.950080445889325,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.08,15.820349631892253,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.075,15.68654252543167,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.07,15.548782100290456,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.065,15.407213581133233,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.06,15.262009488501246,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.055,15.113360335627716,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.05,14.96142232647912,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.045,14.806298513370777,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.04,14.648511497402684,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.035,14.494557886610163,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.03,14.346503754335515,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.025,14.204415620714606,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.02,14.068342157219101,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.015,13.938315299605685,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.01,13.814347286295927,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",-0.005,13.696426425269937,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.0,13.584523855933886,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.005,13.478621843644017,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.01,13.3787165751351,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.015,13.2840998580802,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.02,13.189112366696804,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.025,13.092458255889788,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.03,12.99389523508406,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.035,12.893114137975164,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.04,12.789719951366624,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.045,12.683219578319823,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.05,12.573010560893252,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.055,12.458423402238388,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.06,12.33882571576341,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.065,12.213633980111451,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.07,12.085280699642068,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.075,11.968114781761225,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.08,11.864007301934933,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.085,11.773174319004626,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.09,11.695998445294666,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.095,11.63307737991259,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.1,11.585265252617882,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.105,11.553725190443588,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.11,11.539820516548689,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.115,11.54486176660417,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.12,11.570077330031586,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.125,11.613105940807088,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.13,11.663446219619217,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.135,11.720821273720029,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.14,11.785535731515532,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.145,11.857652794550084,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.15,11.936972974712123,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.155,12.023023256127605,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.16,12.115056951846379,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.165,12.21225608101111,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.17,12.31396819944252,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.175,12.419702264925297,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.18,12.526849555535154,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.185,12.630108665415193,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.19,12.728947008616883,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.195,12.823069778377524,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.2,12.912240331119978,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.205,12.996278015832235,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.21,13.07505897238323,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.215,13.148517022374332,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.22,13.216622073951104,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.225,13.279358331701117,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.23,13.336725463865253,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.235,13.390257079667785,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.24,13.442322318815968,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.245,13.493110742565358,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.25,13.542835159798738,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.255,13.591768537671618,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.26,13.640257852909576,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.265,13.688744319006021,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.27,13.737776712311337,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.275,13.787903233927977,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.28,13.839580013892391,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.285,13.89317126790164,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.29,13.94989210490045,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.295,14.01091600621444,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.3,14.076367702003603,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.305,14.14628860093599,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.31,14.220632298695602,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.315,14.299261159020071,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.32,14.381942083249498,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.325,14.468353378966615,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.33,14.558163542862845,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.335,14.651073240570787,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.34,14.746812468687756,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.345,14.845137072201982,NaN
+2,1,lines,"AH, 12 knots, penalty 0.01 (5.2 bp)",0.35,14.945825762429408,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.35,21.27958318801956,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.3375,21.036980979075494,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.325,20.794578206960384,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.3125,20.55239276113991,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.3,20.310438267601075,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.2875,20.068727733344076,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.275,19.82755951648813,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.2625,19.588097824170855,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.25,19.34891992989541,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.2375,19.109968318016733,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.225,18.871180876223782,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.2125,18.632536906050547,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.2,18.394197819425887,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.1875,18.156019804303153,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.175,17.917804896729013,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.1625,17.679474272622475,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.15,17.421543781035957,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.1375,17.16048359962797,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.125,16.898509006810126,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.1125,16.63539429647226,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.1,16.370916459940883,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.0875,16.104859679629435,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.075,15.805646348010196,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.0625,15.391213735713768,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.05,14.924391331617851,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.0375,14.475362698090924,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.025,14.04746834002932,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",-0.0125,13.643749382789782,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.0,13.266988450217648,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.0125,13.045215691689679,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.025,12.84169646717039,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.0375,12.657246678832813,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.05,12.492725154848735,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.0625,12.349009303047895,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.075,12.227028900875208,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.0875,12.132424796066632,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.1,12.067133375673004,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.1125,12.024826537186527,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.125,12.005971936567692,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.1375,12.011103553849702,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.15,12.049025594780588,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.1625,12.114951905834943,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.175,12.247009280472868,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.1875,12.407339730390033,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.2,12.584787420584561,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.2125,12.77544914699641,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.225,12.964503672451524,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.2375,13.161776809746605,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.25,13.348597204585502,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.2625,13.497849270887317,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.275,13.655550158626792,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.2875,13.82551747304337,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.3,14.008439310459803,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.3125,14.198739643590997,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.325,14.396414374512126,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.3375,14.601419611752489,NaN
+2,2,lines,"CVI, 8 knots, λ = 0.01 (8.2 bp)",0.35,14.813672731070563,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.35,21.53554914433136,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.3375,21.256386743539014,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.325,20.98186672519012,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.3125,20.712197926553152,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.3,20.44760464221405,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.2875,20.188327270128497,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.275,19.934622997028697,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.2625,19.686766526725986,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.25,19.445050848067517,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.2375,19.209788048026414,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.225,18.939559769517324,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.2125,18.66425750239934,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.2,18.394148457919236,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.1875,18.12874179416234,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.175,17.867548918359226,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.1625,17.610079812803654,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.15,17.355838602661745,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.1375,17.104318221734438,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.125,16.854994013741766,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.1125,16.595047751229693,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.1,16.2666815719858,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.0875,15.935215942743032,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.075,15.600142893028002,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.0625,15.260843964330506,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.05,14.916559016714567,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.0375,14.56634461206176,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.025,14.209017585147112,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",-0.0125,13.856955474915452,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.0,13.583541986417776,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.0125,13.310525534608367,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.025,13.039690303577073,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.0375,12.772988333703053,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.05,12.512599072117048,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.0625,12.261002041111945,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.075,12.095240629463765,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.0875,11.96536116755554,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.1,11.852370700927173,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.1125,11.75413762489175,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.125,11.668264935286727,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.1375,11.716517481934781,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.15,11.874299039692024,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.1625,12.05060074584241,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.175,12.245941966976288,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.1875,12.460990990758877,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.2,12.651898596117347,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.2125,12.849304271654823,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.225,13.064846324323593,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.2375,13.297305284459968,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.25,13.54028128802815,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.2625,13.745756938375871,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.275,13.9606433676554,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.2875,14.181353571879669,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.3,14.404044060316382,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.3125,14.755909156957703,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.325,15.15731340502546,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.3375,15.559153509710203,NaN
+2,3,lines,"Exp. spline, logistic (6.1 bp)",0.35,15.961786801370097,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.35,21.600243537211693,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.3375,21.313596610498625,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.325,21.043359634201504,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.3125,20.774435121919833,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.3,20.50674522757009,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.2875,20.240225960524942,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.275,19.974827428581182,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.2625,19.71051416497139,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.25,19.44726555344021,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.2375,19.18507634797434,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.225,18.92395728239592,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.2125,18.663935769933282,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.2,18.40455542407912,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.1875,18.145377564943825,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.175,17.885530678829294,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.1625,17.623877221226376,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.15,17.359213846858015,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.1375,17.090254596705154,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.125,16.815610222342144,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.1125,16.53376248926301,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.1,16.24303185240469,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.0875,15.941747807238823,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.075,15.62859092357582,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.0625,15.302410252811551,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.05,14.961843385958417,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.0375,14.605226319958039,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.025,14.230499351327467,NaN
+2,4,lines,Exp. spline (9.1 bp),-0.0125,13.835071178012232,NaN
+2,4,lines,Exp. spline (9.1 bp),0.0,13.555458565823763,NaN
+2,4,lines,Exp. spline (9.1 bp),0.0125,13.300005508997225,NaN
+2,4,lines,Exp. spline (9.1 bp),0.025,13.040229375692816,NaN
+2,4,lines,Exp. spline (9.1 bp),0.0375,12.778481241255161,NaN
+2,4,lines,Exp. spline (9.1 bp),0.05,12.517500338006862,NaN
+2,4,lines,Exp. spline (9.1 bp),0.0625,12.277810321844864,NaN
+2,4,lines,Exp. spline (9.1 bp),0.075,12.111310013085292,NaN
+2,4,lines,Exp. spline (9.1 bp),0.0875,11.956075295013752,NaN
+2,4,lines,Exp. spline (9.1 bp),0.1,11.810491079249106,NaN
+2,4,lines,Exp. spline (9.1 bp),0.1125,11.672947588980339,NaN
+2,4,lines,Exp. spline (9.1 bp),0.125,11.647238280471742,NaN
+2,4,lines,Exp. spline (9.1 bp),0.1375,11.77950994610126,NaN
+2,4,lines,Exp. spline (9.1 bp),0.15,11.921052512153855,NaN
+2,4,lines,Exp. spline (9.1 bp),0.1625,12.072079784136537,NaN
+2,4,lines,Exp. spline (9.1 bp),0.175,12.233001873052078,NaN
+2,4,lines,Exp. spline (9.1 bp),0.1875,12.438069005969519,NaN
+2,4,lines,Exp. spline (9.1 bp),0.2,12.660537319278967,NaN
+2,4,lines,Exp. spline (9.1 bp),0.2125,12.89212388212686,NaN
+2,4,lines,Exp. spline (9.1 bp),0.225,13.133620996746162,NaN
+2,4,lines,Exp. spline (9.1 bp),0.2375,13.386017969542339,NaN
+2,4,lines,Exp. spline (9.1 bp),0.25,13.589095280989252,NaN
+2,4,lines,Exp. spline (9.1 bp),0.2625,13.793985166131037,NaN
+2,4,lines,Exp. spline (9.1 bp),0.275,14.01024327816259,NaN
+2,4,lines,Exp. spline (9.1 bp),0.2875,14.23590851547803,NaN
+2,4,lines,Exp. spline (9.1 bp),0.3,14.469176265783357,NaN
+2,4,lines,Exp. spline (9.1 bp),0.3125,14.758174103056252,NaN
+2,4,lines,Exp. spline (9.1 bp),0.325,15.079987056607488,NaN
+2,4,lines,Exp. spline (9.1 bp),0.3375,15.402679753518486,NaN
+2,4,lines,Exp. spline (9.1 bp),0.35,15.725785923125828,NaN
+2,5,lines,SANOS (7.5 bp),-0.35,19.951541400109143,NaN
+2,5,lines,SANOS (7.5 bp),-0.3375,19.052034432918603,NaN
+2,5,lines,SANOS (7.5 bp),-0.325,18.326007075638888,NaN
+2,5,lines,SANOS (7.5 bp),-0.3125,17.7553097582834,NaN
+2,5,lines,SANOS (7.5 bp),-0.3,17.323286190960435,NaN
+2,5,lines,SANOS (7.5 bp),-0.2875,17.014787658215482,NaN
+2,5,lines,SANOS (7.5 bp),-0.275,16.815972770130138,NaN
+2,5,lines,SANOS (7.5 bp),-0.2625,16.713926415875484,NaN
+2,5,lines,SANOS (7.5 bp),-0.25,16.696115723066335,NaN
+2,5,lines,SANOS (7.5 bp),-0.2375,16.7496994671156,NaN
+2,5,lines,SANOS (7.5 bp),-0.225,16.86072591310038,NaN
+2,5,lines,SANOS (7.5 bp),-0.2125,17.01329992991835,NaN
+2,5,lines,SANOS (7.5 bp),-0.2,17.18887838303169,NaN
+2,5,lines,SANOS (7.5 bp),-0.1875,17.36595448633728,NaN
+2,5,lines,SANOS (7.5 bp),-0.175,17.52047668509274,NaN
+2,5,lines,SANOS (7.5 bp),-0.1625,17.627331399759818,NaN
+2,5,lines,SANOS (7.5 bp),-0.15,17.662995588282936,NaN
+2,5,lines,SANOS (7.5 bp),-0.1375,17.60899632310561,NaN
+2,5,lines,SANOS (7.5 bp),-0.125,17.45525596159624,NaN
+2,5,lines,SANOS (7.5 bp),-0.1125,17.202118675252496,NaN
+2,5,lines,SANOS (7.5 bp),-0.1,16.860180727745348,NaN
+2,5,lines,SANOS (7.5 bp),-0.0875,16.447918229625596,NaN
+2,5,lines,SANOS (7.5 bp),-0.075,15.988000114806217,NaN
+2,5,lines,SANOS (7.5 bp),-0.0625,15.503538152037388,NaN
+2,5,lines,SANOS (7.5 bp),-0.05,15.015246119315565,NaN
+2,5,lines,SANOS (7.5 bp),-0.0375,14.539884254269028,NaN
+2,5,lines,SANOS (7.5 bp),-0.025,14.089852305351947,NaN
+2,5,lines,SANOS (7.5 bp),-0.0125,13.673550401473817,NaN
+2,5,lines,SANOS (7.5 bp),0.0,13.296116834350524,NaN
+2,5,lines,SANOS (7.5 bp),0.0125,12.960256766115617,NaN
+2,5,lines,SANOS (7.5 bp),0.025,12.666998501310351,NaN
+2,5,lines,SANOS (7.5 bp),0.0375,12.416308097908898,NaN
+2,5,lines,SANOS (7.5 bp),0.05,12.207549987644208,NaN
+2,5,lines,SANOS (7.5 bp),0.0625,12.039808792542937,NaN
+2,5,lines,SANOS (7.5 bp),0.075,11.91209670617667,NaN
+2,5,lines,SANOS (7.5 bp),0.0875,11.823470462221126,NaN
+2,5,lines,SANOS (7.5 bp),0.1,11.773077625123637,NaN
+2,5,lines,SANOS (7.5 bp),0.1125,11.760146757515189,NaN
+2,5,lines,SANOS (7.5 bp),0.125,11.783931420567557,NaN
+2,5,lines,SANOS (7.5 bp),0.1375,11.843614581768218,NaN
+2,5,lines,SANOS (7.5 bp),0.15,11.938178106697936,NaN
+2,5,lines,SANOS (7.5 bp),0.1625,12.06624175385521,NaN
+2,5,lines,SANOS (7.5 bp),0.175,12.225877639635554,NaN
+2,5,lines,SANOS (7.5 bp),0.1875,12.414409661424468,NaN
+2,5,lines,SANOS (7.5 bp),0.2,12.628212955814435,NaN
+2,5,lines,SANOS (7.5 bp),0.2125,12.86253589177181,NaN
+2,5,lines,SANOS (7.5 bp),0.225,13.111375455406012,NaN
+2,5,lines,SANOS (7.5 bp),0.2375,13.367444185700492,NaN
+2,5,lines,SANOS (7.5 bp),0.25,13.622269718602094,NaN
+2,5,lines,SANOS (7.5 bp),0.2625,13.866462093436501,NaN
+2,5,lines,SANOS (7.5 bp),0.275,14.090165177695807,NaN
+2,5,lines,SANOS (7.5 bp),0.2875,14.283675592667864,NaN
+2,5,lines,SANOS (7.5 bp),0.3,14.438169853609658,NaN
+2,5,lines,SANOS (7.5 bp),0.3125,14.54643962642228,NaN
+2,5,lines,SANOS (7.5 bp),0.325,14.603512115420006,NaN
+2,5,lines,SANOS (7.5 bp),0.3375,14.607041184148823,NaN
+2,5,lines,SANOS (7.5 bp),0.35,14.557397592206003,NaN
+2,6,linesegments,,-0.263918936252594,8.0,NaN
+2,6,linesegments,,-0.263918936252594,9.5,NaN
+2,6,linesegments,,-0.20676051080226898,8.0,NaN
+2,6,linesegments,,-0.20676051080226898,9.5,NaN
+2,6,linesegments,,-0.15269330143928528,8.0,NaN
+2,6,linesegments,,-0.15269330143928528,9.5,NaN
+2,6,linesegments,,-0.10140000283718109,8.0,NaN
+2,6,linesegments,,-0.10140000283718109,9.5,NaN
+2,6,linesegments,,-0.05260983482003212,8.0,NaN
+2,6,linesegments,,-0.05260983482003212,9.5,NaN
+2,6,linesegments,,-0.006089820060878992,8.0,NaN
+2,6,linesegments,,-0.006089820060878992,9.5,NaN
+2,6,linesegments,,0.038361940532922745,8.0,NaN
+2,6,linesegments,,0.038361940532922745,9.5,NaN
+2,6,linesegments,,0.08092155307531357,8.0,NaN
+2,6,linesegments,,0.08092155307531357,9.5,NaN
+2,6,linesegments,,0.1609642654657364,8.0,NaN
+2,6,linesegments,,0.1609642654657364,9.5,NaN
+2,6,linesegments,,0.23507224023342133,8.0,NaN
+2,6,linesegments,,0.23507224023342133,9.5,NaN

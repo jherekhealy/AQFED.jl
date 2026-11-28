@@ -54,7 +54,6 @@ function priceEuropean(
     u3n = u3 - 3u2 * u1 + 2u1^3
     u4n = u4 - 4u1 * u3 + 6u2 * u1^2 - 3u1^4
     sig = sqrt(u2 - u1^2)
-    println(u1, " ", sig, " u3n ", u3n / sig^3, " u4n ", u4n / sig^4)
     #now estimate monotonic cubic with same moments.
     function obj!(fvec::Z, c::AbstractArray{W})::Z where {Z,W}
         b2 = c[1]
@@ -64,8 +63,7 @@ function priceEuropean(
         a2 = b2 * b3
         a3 = b3^2 / 3
         a1sq = u2 - u1^2 - 2a2^2 - 6a3^2
-        a1 = sqrt(max(zero(W), a1sq))
-        #b1sq = a1sq - b3^2 - b2^2
+        a1 = sqrt(max(zero(W), a1sq)) - 3a3 #positive root of a1² + 6a1a3 + 2a2² + 15a3² = variance
 
         m3 = a2 * (36 * a1 * a3 + 6a1^2 + 108a3^2 + 8a2^2)
         m4 = 12a3 * (279a3^3 + 108a1 * a3^2 + 186a2^2 * a3 + 21 * a1^2 * a3 + 48 * a1 * a2^2 + 2 * a1^3) + 60a2^2 * (a1^2 + a2^2) + 3a1^4
@@ -77,23 +75,16 @@ function priceEuropean(
     fvec = zeros(Float64, 2)
     c0 = [zero(T), zero(T)]
     measure = GaussNewton.optimize!(obj!, c0, fvec)
-    println(measure)
     b2 = c0[1]
     b3 = c0[2]
     #  b2 = 0.0; b3=0.0
     a2 = b2 * b3
     a3 = b3^2 / 3
     a1sq = u2 - u1^2 - 2a2^2 - 6a3^2
-    a1 = sqrt(max(zero(T), a1sq))
-
-    b1sq = a1 - b3^2 - b2^2
-    b0 = u1 - b2 * b3
-
-    p = Polynomials.Polynomial([b0, b1sq + b2^2, b2 * b3, b3^2 / 3])
-    println(a1, " ", p, " ", Collocation.stats(p))
-    #now collocate to find vanilla option price. 
-    #realF = Collocation.priceEuropean(p, true, 0.0, u1, discountFactor)    
-    return Collocation.priceEuropean(p, isCall, strike, realF, discountFactor)
+    a1 = sqrt(max(zero(T), a1sq)) - 3a3 #positive root of a1² + 6a1a3 + 2a2² + 15a3² = variance
+    b0 = u1 - a2 #E[x²] = 1
+    p = Polynomials.Polynomial([b0, a1, a2, a3])
+    return Collocation.priceEuropean(p, isCall, strike, u1, discountFactor)
 end
 
 struct LogCollocation4MMBasketPricer

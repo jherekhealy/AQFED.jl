@@ -52,10 +52,10 @@ fenglerLabels(names) = Dict(n => "Fengler λ=" * replace(n, r"^Fengler-(RBF-)?" 
 @figure "spxw170324_170316_vol_bspl" smileVolFigure(SPXW, ["ExpBSpline", "CubicBSpline"], labels=BSPL_LABELS, size=(480, 320))
 @figure "spxw170324_170316_dens_bspl" smileDensityFigure(SPXW, ["ExpBSpline", "CubicBSpline"], labels=BSPL_LABELS, size=(480, 320), logscale=true, legendposition=:lt)
 @figure "spxw170324_170316_vol_schaback" smileVolFigure(SPXW, ["Schaback-0", "Schaback-1"], labels=Dict("Schaback-0" => "Schaback λ=0", "Schaback-1" => "Schaback λ=1"))
-@figure "spxw170324_170316_dens_schaback" smileDensityFigure(SPXW, ["Schaback-0", "Schaback-1"], labels=Dict("Schaback-0" => "Schaback λ=0", "Schaback-1" => "Schaback λ=1"), logscale=true, legendposition=:lt)
+@figure "spxw170324_170316_dens_schaback" smileDensityFigure(SPXW, ["Schaback-0", "Schaback-1"], labels=Dict("Schaback-0" => "Schaback λ=0", "Schaback-1" => "Schaback λ=1"), logscale=true, ylims=(1e-12, 1.0), legendposition=:rb)
 @figure "spxw170324_170316_vol_lvgq" smileVolFigure(SPXW, ["LVG-Equidistributed"], labels=Dict("LVG-Equidistributed" => "Quadratic LVG"))
 @figure "spxw170324_170316_dens_lvgq" smileDensityFigure(SPXW, ["LVG-Equidistributed", "LVG-MidXX"],
-    labels=Dict("LVG-MidXX" => "Mid-XX n=147", "LVG-Equidistributed" => "Equidistributed n=10"), logscale=true, legendposition=:lt)
+    labels=Dict("LVG-MidXX" => "Mid-XX n=126", "LVG-Equidistributed" => "Equidistributed n=10"), logscale=true, legendposition=:lt)
 @figure "spxw170324_170316_vol_fengler_rbf" smileVolFigure(SPXW, ["RBF", "Fengler-RBF-200"], labels=fenglerLabels(["Fengler-RBF-200"]))
 @figure "spxw170324_170316_dens_fengler_rbf" smileDensityFigure(SPXW, ["RBF", "Fengler-RBF-200"], labels=fenglerLabels(["Fengler-RBF-200"]), logscale=true, ylims=(1e-8, 0.02))
 @figure "spxw170324_170316_vol_fengler" smileVolFigure(SPXW, FENGLER_SPXW, labels=fenglerLabels(FENGLER_SPXW), size=(800, 380), referenceAlpha=0.25)
@@ -415,5 +415,97 @@ end
     xlims!(ax1, 100, 0)
     ylims!(ax1, 5, 8); ylims!(ax2, 5, 8)
     bookLegend!(ax3, position=:rt)
+    fig
+end
+
+## Linear interpolation in total variance is not free of butterfly spread arbitrage (sec:time_interp): two natural cubic
+## splines of the total variance in the log-moneyness, through the quotes of the first two expiries of Kahalé (0.175 and
+## 0.425) and a few free nodes (vols in %, found by a local search in mypapers/kahale_first_slice), continued linearly.
+## Each slice is free of butterfly spread arbitrage, the pair free of calendar spread arbitrage, but Gatheral's g of the
+## total variance interpolated linearly in time is negative near the last quote of the first expiry.
+
+const TVK_WING = [-0.4, 0.45, 0.6, 0.8]
+const TVK_T1_WING_VOLS = [33.10, 22.23, 26.86, 28.41]
+const TVK_T2_MID_VOLS = [16.11, 14.87, 13.00, 12.00, 10.29, 10.37, 10.55, 12.59, 13.70]
+const TVK_T2_WING_VOLS = [30.12, 19.32, 22.56, 23.45]
+
+"natural cubic spline through (x, v), continued linearly: (w, w', w'') at y"
+function naturalSplineDerivatives(x, v, y)
+    n = length(x)
+    h = diff(x)
+    A = zeros(n, n); b = zeros(n) #second derivatives M, M_1 = M_n = 0
+    A[1, 1] = A[n, n] = 1
+    for i = 2:n-1
+        A[i, i-1] = h[i-1] / 6; A[i, i] = (h[i-1] + h[i]) / 3; A[i, i+1] = h[i] / 6
+        b[i] = (v[i+1] - v[i]) / h[i] - (v[i] - v[i-1]) / h[i-1]
+    end
+    M = A \ b
+    slope(i, t) = (v[i+1] - v[i]) / h[i] - h[i] * (2M[i] + M[i+1]) / 6 + M[i] * t + (M[i+1] - M[i]) * t^2 / (2h[i])
+    if y <= x[1]
+        s = slope(1, 0.0); return v[1] + s * (y - x[1]), s, 0.0
+    elseif y >= x[n]
+        s = slope(n - 1, h[n-1]); return v[n] + s * (y - x[n]), s, 0.0
+    end
+    i = min(searchsortedlast(x, y), n - 1)
+    t = y - x[i]
+    w = v[i] + ((v[i+1] - v[i]) / h[i] - h[i] * (2M[i] + M[i+1]) / 6) * t + M[i] * t^2 / 2 + (M[i+1] - M[i]) * t^3 / (6h[i])
+    return w, slope(i, t), M[i] + (M[i+1] - M[i]) * t / h[i]
+end
+gatheralGFunction(y, w, wp, wpp) = (1 - y * wp / (2w))^2 - wp^2 / 4 * (1 / w + 0.25) + wpp / 2
+
+@compute "kahale_tv_interp" begin
+    s = loadKahaleSurface()
+    F = s.spot .* exp.((s.r - s.q) .* s.expiries)
+    T1, T2 = s.expiries[1], s.expiries[2]
+    yq = [log.(s.strikes ./ F[j]) for j = 1:2]
+    nodes(y, v) = (p = sortperm(y); (y[p], v[p]))
+    n1 = nodes(vcat(yq[1], TVK_WING), vcat(100 .* s.vols[1, :], TVK_T1_WING_VOLS))
+    mid = (yq[2][1:end-1] .+ yq[2][2:end]) ./ 2
+    n2 = nodes(vcat(yq[2], mid, TVK_WING), vcat(100 .* s.vols[2, :], TVK_T2_MID_VOLS, TVK_T2_WING_VOLS))
+    w1 = y -> naturalSplineDerivatives(n1[1], (n1[2] ./ 100) .^ 2 .* T1, y)
+    w2 = y -> naturalSplineDerivatives(n2[1], (n2[2] ./ 100) .^ 2 .* T2, y)
+    ys = range(-10, 10, length=40001)
+    @printf("min g T1 %.4f T2 %.4f, min w2-w1 %.5f\n", minimum(y -> gatheralGFunction(y, w1(y)...), ys), minimum(y -> gatheralGFunction(y, w2(y)...), ys), minimum(y -> w2(y)[1] - w1(y)[1], ys))
+    gmin, amin, ymin = Inf, 0.0, 0.0
+    for a in 0.01:0.01:0.99, y in range(0.2, 0.45, length=2501)
+        g = gatheralGFunction(y, ((1 - a) .* w1(y) .+ a .* w2(y))...)
+        g < gmin && ((gmin, amin, ymin) = (g, a, y))
+    end
+    tmin = T1 + amin * (T2 - T1)
+    @printf("interpolated min g %.4f at a %.2f, t %.3f, y %.4f\n", gmin, amin, tmin, ymin)
+    out = DataFrame(Kind=String[], Slice=String[], Y=Float64[], Value=Float64[])
+    for y in range(-0.45, 0.85, length=1301)
+        wi = (1 - amin) .* w1(y) .+ amin .* w2(y)
+        for (lab, w, t) in (("T1", w1(y), T1), ("t", wi, tmin), ("T2", w2(y), T2))
+            push!(out, ("vol", lab, y, 100sqrt(w[1] / t)))
+            push!(out, ("g", lab, y, gatheralGFunction(y, w...)))
+        end
+    end
+    for (lab, nd, yy) in (("T1", n1, yq[1]), ("T2", n2, yq[2])), (y, v) in zip(nd...)
+        push!(out, (any(abs.(yy .- y) .< 1e-12) ? "quote" : "node", lab, y, v))
+    end
+    writetable("kahale_tv_interp.csv", out)
+end
+
+@figure "kahale_tv_interp" begin
+    df = readcsv("kahale_tv_interp.csv")
+    fig = bookFigure(size=(760, 300))
+    labels = Dict("T1" => "T = 0.175", "t" => "t = 0.30, linear total variance", "T2" => "T = 0.425")
+    ax = bookAxis(fig[1, 1], xlabel="Forward log-moneyness", ylabel="Implied vol. in %")
+    axg = bookAxis(fig[1, 2], xlabel="Forward log-moneyness", ylabel="g")
+    for (i, lab) in enumerate(("T1", "t", "T2"))
+        d = df[(df.Kind.=="vol").&(df.Slice.==lab), :]
+        lines!(ax, d.Y, d.Value, color=PALETTE[i], linestyle=lab == "t" ? :dash : :solid, label=labels[lab])
+        d = df[(df.Kind.=="g").&(df.Slice.==lab).&(0.28 .<= df.Y .<= 0.38), :]
+        lines!(axg, d.Y, d.Value, color=PALETTE[i], linestyle=lab == "t" ? :dash : :solid)
+        lab == "t" && continue
+        q = df[(df.Kind.=="quote").&(df.Slice.==lab), :]
+        scatter!(ax, q.Y, q.Value, color=:white, strokecolor=PALETTE[i], strokewidth=1.2, markersize=7)
+        q = df[(df.Kind.=="node").&(df.Slice.==lab), :]
+        scatter!(ax, q.Y, q.Value, color=PALETTE[i], markersize=5)
+    end
+    hlines!(axg, [0.0], color=:black, linewidth=0.8)
+    ylims!(axg, -0.025, 0.1)
+    axislegend(ax, position=:ct)
     fig
 end

@@ -18,7 +18,7 @@ function calibrateDoubleHestonFromVolsFixed(
     minimizer="DE", deviations=4.0,
     lower=[1e-4, 1e-4, 1e-4, -0.99, 1e-2, 1e-4, 1e-4, 1e-4, -0.9, 1e-2],
     upper=[4.0, 10.0, 4.0, 0.1, 4.0, 4.0, 10.0, 4.0, 0.99, 4.0,],
-    autodiff=:single, trace=false, # :forward is ok for DNN1D
+    autodiff=:single, trace=false, # :forward is ok for DNN1D, :forwarddiff differentiates prices and uses dIV=dP/vega
     initialGuess=DoubleHestonParams(HestonParams(0.0, 1.0, 0.0, -0.5, 0.5), HestonParams(0.0, 1.0, 0.0, -0.5, 0.5))
 ) where {T}
     #weights = filterWeights(uweights, ts, forwards, strikes, vols, deviations=3)
@@ -94,7 +94,15 @@ function calibrateDoubleHestonFromVolsFixed(
         F .= objectiveImmutableN(x)
     end
     rxinv = map((xi, transformi) -> inv(transformi, xi), rx, transforms)
-    gnRmse = if autodiff == :zygote
+    gnRmse = if autodiff == :forwarddiff
+        function dhModelPrices(xinv)
+            x = expandX(reduction, DoubleHestonParams, map((xi, transformi) -> transformi(xi), xinv, transforms))
+            cf = DefaultCharFunc(DoubleHestonParams(HestonParams(x[1], x[2], x[3], x[4], x[5]), HestonParams(x[6], x[7], x[8], x[9], x[10])))
+            volGridPrices(method, cf, ts, forwards, strikes, weights, eltype(xinv))
+        end
+        dhVolJacobian!(Jac, xinv) = volResidualJacobian!(Jac, dhModelPrices, xinv, ts, forwards, strikes, weights)
+        GaussNewton.optimize!(objectiveC, dhVolJacobian!, rxinv, out)
+    elseif autodiff == :zygote
         function objectiveCDer(Jac, xinv)
             Jac[:, :] .= Zygote.jacobian(xinv -> begin
                     x = map((xi, transformi) -> transformi(xi), xinv, transforms)

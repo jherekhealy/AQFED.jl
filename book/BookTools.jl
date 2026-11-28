@@ -274,7 +274,7 @@ Printed width in points of each figure, from the \\includegraphics of the book s
 """
 function includeWidths()
     widths = Dict{String,Float64}()
-    files = [(joinpath(BOOK_DIR, d, d * ".tex"), TEXTWIDTH_PT) for d in readdir(BOOK_DIR) if occursin(r"^(chapter|appendix)-\d+$|^preface$", d)]
+    files = [(joinpath(BOOK_DIR, d, d * ".tex"), TEXTWIDTH_PT) for d in readdir(BOOK_DIR) if occursin(r"^(chapter|appendix)-\d+[a-z]?$|^preface$", d)]
     for (file, textwidth) in filter(f -> isfile(f[1]), vcat(files, EXTRA_SOURCES))
         parseIncludeWidths!(widths, read(file, String), textwidth)
     end

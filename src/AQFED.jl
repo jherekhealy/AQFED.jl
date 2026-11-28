@@ -121,11 +121,14 @@ end
 module Collocation
 include("collocation/convex.jl") #utilities to ensure convexity of prices, and build X for collocation
 include("collocation/poly.jl")
+include("collocation/poly_surface.jl") #calendar arbitrage free surface of polynomial collocations
+include("collocation/poly_surface_sdp.jl") #its joint fit by semidefinite programming
+include("collocation/trunc_surface_sdp.jl") #the same on a truncated Gaussian reference (positive asset)
+include("collocation/logspline.jl") #log-spline collocation and its sequential QP fit
 include("collocation/logpoly.jl")
 include("collocation/pp_fast.jl")
 include("collocation/bspline.jl")
-include("collocation/expbspline.jl")
-include("collocation/expspline.jl")
+include("collocation/expbspline.jl") #legacy single-slice exponential B-spline collocation, see logspline.jl
 end
 
 
@@ -139,6 +142,9 @@ include("basket/vorstexpansion.jl")
 include("basket/spreadexpansion.jl")
 include("basket/mc.jl")
 include("basket/conditional.jl")
+include("basket/collocation_basket.jl")
+include("basket/collocation_moments.jl")
+include("basket/collocation_mixture.jl")
 end
 
 
@@ -167,6 +173,7 @@ include("pdde/lvg_quadratic_cmplx.jl")
 include("pdde/ah.jl")
 include("pdde/ah_bspline.jl")
 include("pdde/green.jl")
+include("pdde/longstep.jl")
 end
 
 module VolatilityModels
@@ -180,6 +187,7 @@ include("vol/rbf.jl")
 include("vol/cvi.jl")
 include("vol/cvi2d.jl")
 include("vol/rbf2d.jl")
+include("vol/logspline_surface.jl")
 include("vol/lnmixture.jl")
 include("vol/varswap.jl")
 include("vol/quadratic_lv.jl")
@@ -193,6 +201,7 @@ include("vol/hestonts_calibration.jl")
 include("vol/sz_calibration.jl")
 include("vol/fx_calibration.jl")
 include("vol/heston_cliquet_calibration.jl")
+include("vol/heston_forward_start.jl")
 include("vol/american_calibration.jl")
 end
 

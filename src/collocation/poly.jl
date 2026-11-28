@@ -1,5 +1,6 @@
 #Stochastic collocation towards a polynomial
 using Polynomials
+import Polynomials: Polynomial #the method Polynomial(::IsotonicCollocation) extends the constructor
 using Roots
 
 import AQFED.Math: normcdf, normpdf, norminv, FitResult
@@ -66,9 +67,20 @@ function solveStrike(p::AbstractPolynomial{T}, pd::AbstractPolynomial{T},pd2::Ab
         function obj(x::W)::W where {W}
             p(x) - strike
         end
+        #p is increasing: widen the bracket around the guess; beyond ±40 the Gaussian weight is negligible
+        lo = clamp(guess - 16, -40.0, 40.0)
+        hi = clamp(guess + 16, -40.0, 40.0)
+        while obj(lo) > 0 && lo > -40
+            lo = max(2lo - hi, -40.0)
+        end
+        while obj(hi) < 0 && hi < 40
+            hi = min(2hi - lo, 40.0)
+        end
+        obj(lo) > 0 && return lo
+        obj(hi) < 0 && return hi
         return find_zero(
             obj,
-            (guess-16,guess+16),
+            (lo, hi),
             Bisection(),
             atol = 100 * eps(strike)
         )
@@ -206,7 +218,9 @@ function makeIsotonicCollocationGuess(
 ) where {T}
     if deg >= 3
         strikesf, pricesf, weightsf = filterConvexPrices(strikes, callPrices ./ discountDf, weights, forward)
-        strikesf, pif, xif = makeXFromUndiscountedPrices(strikesf, pricesf)
+        strikesx, pif, xif = makeXFromUndiscountedPrices(strikesf, pricesf)
+        weightsf = weightsf[indexin(strikesx, strikesf)] #the end points may be dropped
+        strikesf = strikesx
         cubic = Polynomials.fit(xif, strikesf, 3; weights = weightsf)
         if !isCubicMonotone(cubic)
             cubic = LeastSquaresCubicMurrayForward(xif, strikesf, weightsf, forward)
@@ -232,10 +246,21 @@ function makeIsotonicCollocation(
     degGuess = 3, #1 = Bachelier (trivial, smoother if least squares iterations small). otherwise 3 is good.
     minSlope = 1e-6,
     penalty = 0.0,
-    optimizerName = "LevenbergMarquardt"
+    optimizerName = "LevenbergMarquardt",
+    degreeContinuation = false #fit the degrees 3, 5, ..., deg in turn, each from the previous solution: more robust for large degrees and nearly lognormal smiles
 )::Tuple{IsotonicCollocation,FitResult} where {T} #return collocation and error measure
     isoc = makeIsotonicCollocationGuess(strikes, callPrices, weights, τ, forward, discountDf, deg = degGuess)
     #optimize towards actual prices
+    if degreeContinuation
+        local m
+        for d = 3:2:max(deg, 3)
+            isoc, m = fit(isoc, strikes, callPrices, weights, forward, discountDf, deg = d, minSlope = minSlope, penalty = penalty, optimizerName = optimizerName)
+        end
+        if iseven(deg) && deg > 3
+            isoc, m = fit(isoc, strikes, callPrices, weights, forward, discountDf, deg = deg, minSlope = minSlope, penalty = penalty, optimizerName = optimizerName)
+        end
+        return isoc, m
+    end
     isoc, m =
         fit(isoc, strikes, callPrices, weights, forward, discountDf, deg = deg, minSlope = minSlope, penalty = penalty,optimizerName = optimizerName)
     return isoc, m
@@ -293,7 +318,7 @@ function fit(
         c0[i] = c1[i]
     end
     c2 = Polynomials.coeffs(isoc.p2)
-    for i = 1:min(q - 1, length(c2))
+    for i = 1:min(q, length(c2))
         c0[q+i] = c2[i]
     end
     for i = 1:length(c0)

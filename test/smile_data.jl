@@ -1,6 +1,6 @@
 # Market smiles shared by the tests and the book figures (book/ch07_*.jl), stored in test/data/smiles.
 # Each file has the columns Strike, Vol, Weight, Forward, Expiry (one maturity per file).
-using CSV
+using CSV, SpecialFunctions
 
 struct SmileData
     name::String
@@ -13,9 +13,32 @@ end
 
 const SMILE_DIR = joinpath(@__DIR__, "data", "smiles")
 
-function loadSmile(name::AbstractString)
+#tick size of the smiles whose far wings carry one-sided prices (SPXW: 0.05 below 3)
+const SMILE_TICK = Dict("spxw170324_170316" => 0.05)
+
+"""
+    isOneSided(name, strikes, vols, forward, tte)
+
+quotes with a one-sided price: bid zero and ask one tick, that is an out-of-the-money mid price of at most half a tick.
+Such a quote only bounds the price from above, it is not a price.
+"""
+function isOneSided(name::AbstractString, strikes, vols, forward, tte)
+    haskey(SMILE_TICK, name) || return falses(length(strikes))
+    otm(k, v) = (d = v * sqrt(tte); d1 = log(forward / k) / d + d / 2; k >= forward ? forward * _ncdf(d1) - k * _ncdf(d1 - d) : k * _ncdf(d - d1) - forward * _ncdf(-d1))
+    return [otm(k, v) <= 0.51 * SMILE_TICK[name] for (k, v) in zip(strikes, vols)]
+end
+_ncdf(x) = 0.5 * erfc(-x / sqrt(2))
+
+"""
+    loadSmile(name; dropOneSided=true)
+
+the smile `name` of test/data/smiles, without its one-sided quotes unless `dropOneSided=false`.
+"""
+function loadSmile(name::AbstractString; dropOneSided::Bool=true)
     f = CSV.File(joinpath(SMILE_DIR, name * ".csv"))
-    return SmileData(name, f.Expiry[1], f.Forward[1], collect(Float64, f.Strike), collect(Float64, f.Vol), collect(Float64, f.Weight))
+    K, v = collect(Float64, f.Strike), collect(Float64, f.Vol)
+    keep = dropOneSided ? .!isOneSided(name, K, v, f.Forward[1], f.Expiry[1]) : trues(length(K))
+    return SmileData(name, f.Expiry[1], f.Forward[1], K[keep], v[keep], collect(Float64, f.Weight)[keep])
 end
 
 logmoneyness(d::SmileData) = log.(d.strikes ./ d.forward)

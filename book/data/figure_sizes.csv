@@ -7,7 +7,7 @@ aapl170120_160203_am_yield,400,400
 aapl170120_160203_euro_vol,400,400
 aapl_1m_2y_delta,400,400
 aapl_1m_2y_strike,400,400
-aapl_1m_extrapolation_bdk,600,400
+aapl_1m_extrapolation_bdk,400,330
 aapl_1m_extrapolation_rk,400,400
 aapl_1m_lv_flat_black,400,300
 aapl_1m_lv_flat,400,300
@@ -50,7 +50,7 @@ barrier_termstructure_5y,800,300
 barrier_zeliade4,400,300
 bates_broadie_var,400,300
 bates_broadie_vol,400,300
-bates_cos3d,432,432
+bates_cos3d,432,320
 bates_schoutens_var,400,300
 bates_schoutens_vol,400,300
 black_discrete_sampling,400,300
@@ -72,7 +72,7 @@ density_spw_1m_230118_collo5_cum_bw,800,400
 density_spw_1m_230118_collo5_cumqp_bw,400,400
 density_spw_1m_230118_collo5_cums_bw,400,400
 digital_impliedvol,800,300
-double_heston_cos3d,432,432
+double_heston_cos3d,432,320
 dupire_labordere_liquidator_localvol_log,480,360
 dupire_labordere_liquidator_localvol,480,360
 dupire_labordere_liquidator_modelvol_log,480,360
@@ -84,7 +84,7 @@ forward_start_heston_rel,800,300
 fulltrunc_256_surface_heatmap,900,375
 gridpoints_uniform_vs_ramp,600,150
 heston_autocall,400,300
-heston_cos3d,432,432
+heston_cos3d,432,320
 heston_dvss2_lowvolvol,400,300
 heston_forward_start_dvss2,400,800
 heston_forward_start_dvss2x,400,800
@@ -103,7 +103,7 @@ hhl_lehman_volerror,747,281
 holee_autocall,400,300
 integrand_fourier_ksmall,400,300
 integrand_fourier_ksmall_vlarge,400,300
-integrand_heston_angle0,800,400
+integrand_heston_angle0,800,260
 jackel_dec_dens_leftd1,400,300
 jackel_dec_vol_leftd1,400,300
 jaeckel_case_ii_lvgq_dens_log,600,400
@@ -114,7 +114,7 @@ kahale_ah_constant_200_lm,288,216
 kahale_ah_constant_400_lm,288,216
 kahale_ah_linear_200_lm,288,216
 kahale_ah_linear_400_lm,288,216
-kahale_closed_8,1000,800
+kahale_closed_8,900,420
 kahale_fengler_dens,480,340
 kahale_fengler_totalvar,480,340
 kahale_flat_price400,400,300
@@ -152,7 +152,7 @@ quanto_schobelzhu_10c,400,300
 quanto_schobelzhu_10,400,300
 quanto_skew_error,400,300
 quanto_skew_price,400,300
-schobelzhu_cos3d,432,432
+schobelzhu_cos3d,432,320
 schobelzhu_eae_qmc_ft_bb,400,300
 schobelzhu_eae_qmc_ft,400,300
 schobelzhulv_sobol_convergence,400,300

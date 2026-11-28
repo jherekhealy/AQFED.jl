@@ -211,11 +211,11 @@ function fit(isoc::IsotonicLogCollocation, strikes, prices, weights, forward, di
         end
     end
     c0 = zeros(Float64, c0length)
-    c1 = coeffs(isoc.p1)
+    c1 = Polynomials.coeffs(isoc.p1)
     for i = 1:min(q, length(c1))
         c0[i] = c1[i]
     end
-    c2 = coeffs(isoc.p2)
+    c2 = Polynomials.coeffs(isoc.p2)
     for i = 1:min(c0length-q, length(c2))
         c0[q+i] = c2[i]
     end
@@ -224,7 +224,7 @@ function fit(isoc::IsotonicLogCollocation, strikes, prices, weights, forward, di
             c0[i] = eps(forward)  #zero would break automatic differentiation
         end
     end
-    fit = optimize(obj, c0, LevenbergMarquardt(); show_trace = false, autodiff = :forward,iterations = deg * 300) #autodiff breaks without Halley. Would need custom
+    fit = LeastSquaresOptim.optimize(obj, c0, LeastSquaresOptim.LevenbergMarquardt(); show_trace = false, autodiff = :forward,iterations = deg * 300) #autodiff breaks without Halley. Would need custom
 
     println(iter, " fit ", fit, obj(fit.minimizer))
     c0 = fit.minimizer
@@ -270,8 +270,8 @@ function fitLogMonotonic(xif, strikesf, w1, forward, cubic; deg = 3)
     end
 
     isocubic = typeof(cubic) == IsotonicLogCollocation ? cubic : IsotonicLogCollocation(cubic, forward)
-    c1 = coeffs(isocubic.p1)
-    c2 = coeffs(isocubic.p2)
+    c1 = Polynomials.coeffs(isocubic.p1)
+    c2 = Polynomials.coeffs(isocubic.p2)
     c0 = zeros(Float64,c0length)
     c0[1:min(q, length(c1))] = c1
     c0[q+1:min(c0length, q + length(c2))] = c2
@@ -282,7 +282,7 @@ function fitLogMonotonic(xif, strikesf, w1, forward, cubic; deg = 3)
             c0[i] = eps(forward) / (xamax)^(i - 1)  #zero would break automatic differentiation
         end
     end
-    fit = optimize(obj, c0, LevenbergMarquardt(); show_trace = false, autodiff = :forward)
+    fit = LeastSquaresOptim.optimize(obj, c0, LeastSquaresOptim.LevenbergMarquardt(); show_trace = false, autodiff = :forward)
     c0 = fit.minimizer
     isoc = IsotonicLogCollocation(Polynomials.Polynomial(c0[1:q]), Polynomials.Polynomial(c0[q+1:c0length]), cubic.σ, forward)
     println(iter, " fitMonotonic ", LogPolynomial(isoc), " ", fit)

@@ -604,9 +604,12 @@ end
 
 function calibrateQuadraticLVG(tte::T, forward::T, strikes::AbstractVector{T}, callPrices::AbstractVector{T}, weights::AbstractVector{T}; U::T=6 * forward, L::T=forward / 6, useVol=false, model::LVGKind=LinearBachelier(), penalty=zero(T), nRefine=3, location="Mid-XX", isC3=true, minCount=1, size=0, guess="Constant", optimizer="LM", previousLVG=Nothing, knots=nothing, nextLVG=Nothing, flatWings=false, tieUnsupported=false, boundSupportedOnly=false, calendarWeight=10.0, minRatio=0.1, calendar=:bounds, calendarPoints=100) where {T}
 
-    # weights normalized to a mean of one: the raw (e.g. inverse vega) weights may carry a scale such as 1/forward, which
-    # makes the residuals and gradients tiny and stalls the optimizer (it then returns the initial guess)
-    weights = weights ./ (sum(weights) / length(weights))
+    # tiny weights scaled up to a mean of one: the raw (e.g. inverse vega) weights may carry a scale such as 1/forward, which
+    # makes the residuals and gradients tiny and stalls the optimizer (it then returns the initial guess). Large weights are
+    # left as they are: the stopping tolerances are absolute, and scaling them down stalls it as well (on the case I of
+    # Jäckel, inverse vega weights up to 1e8 and of mean 8.5e6, the fit stops at the initial guess, 845 bp off)
+    meanWeight = sum(weights) / length(weights)
+    meanWeight < 1 && (weights = weights ./ meanWeight)
     #if the forward is not part of the strikes, add the forward and interpolate prices with quadratic. Eventually set corresponding weight to 0
     if previousLVG isa QuadraticLVG
         L = previousLVG.x[1]

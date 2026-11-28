@@ -107,6 +107,8 @@ plot!(k, ivk, label="degree-7")
 The polynomial collocation is often good enough, but for some extreme data, a good fit may not be achievable in practice. Such an example is the market data from Peter Jaeckel. This data is not real market data, but generated from a prior model, and hence it is extreme/not necessarily realistic.
 
 The code below displays the fit of a septic polynomial and the exponential B-Spline of Le Floc'h.
+
+`makeExpBSplineCollocation` (src/collocation/expbspline.jl) is legacy code, kept for the examples below. The same model, parameterized by the slopes at the knots and fitted by sequential QP, is `Collocation.LogSplineModel` (src/collocation/logspline.jl), with calendar arbitrage free surfaces in `VolatilityModels.calibrateLogSplineSurface` (last section).
 ```julia
 using StatsBase
 using Plots
@@ -260,3 +262,41 @@ plot!(k, Math.evaluateSecondDerivative.(cs,k./forward)./forward, label="Schaback
 Le Floc'h, F. and Oosterlee, C. W. (2019) [Model-free stochastic collocation for an arbitrage-free implied volatility: Part I](https://link.springer.com/article/10.1007/s10203-019-00238-x)
 
 Le Floc'h, F. and Oosterlee, C. W. (2019) [Model-Free stochastic collocation for an arbitrage-free implied volatility: Part II](https://www.mdpi.com/2227-9091/7/1/30)
+
+## Calendar arbitrage free surface of polynomial collocations
+`calibratePolynomialCollocationSurface` (src/collocation/poly_surface.jl) fits odd-degree polynomial collocations
+S_T/F(0,T) = g_T(X), X ~ N(0,1), on several expiries, free of butterfly and calendar arbitrage by construction.
+Two collocations are in convex order iff g2 - g1 = x r - r' with r ≥ 0 on ℝ (`calendarPolynomial`, `isCalendarArbitrageFree`);
+in particular the leading coefficient of g_T must not decrease with T. Each slice adds a sum of squares r (lifted by a
+constant when needed for the monotonicity of g_T). The slices are bootstrapped and then refined jointly.
+`fitPolynomialCollocationSlice` is the single slice fit used underneath: analytic Jacobian (∂C/∂a_k is a truncated Gaussian
+moment), two cubic starts (quantile guess, Bachelier), degree raised two by two from 3 to the target degree.
+```julia
+surf, θ, res = Collocation.calibratePolynomialCollocationSurface(expiries, forwards, strikes, callPrices, weights; deg=5)
+Collocation.priceEuropean(surf, true, strike, j) #undiscounted call of expiry index j
+```
+
+`calibratePolynomialCollocationSurfaceSDP` (src/collocation/poly_surface_sdp.jl) fits the same surface jointly on the
+coefficients of the collocations: E[g_j] = 1 is linear, g_j' ≥ ε_j and r_j ≥ 0 are exact semidefinite constraints on Gram
+matrices, and each Levenberg-Marquardt step is a convex quadratic program with PSD cones (Clarabel), with a block-diagonal
+Jacobian. It starts from the independent slices (no bootstrap needed). On the SPX surfaces of 2025 (κ = 0.2), it reaches a
+better optimum than the joint fit through the parameterization from degree seven on (the same one below), seven to nine
+times faster (2.2 bp in median at degree nine, in 9 s, against 2.8 bp in 60 s).
+```julia
+ε = 0.2 .* atmVols .* sqrt.(expiries) #minimum slopes κσ√T
+surf, res = Collocation.calibratePolynomialCollocationSurfaceSDP(expiries, forwards, strikes, callPrices, weights; deg=9, minSlope=ε)
+```
+
+## Calendar arbitrage free surface of log-spline collocations
+`calibrateLogSplineSurface` (src/vol/logspline_surface.jl, collocation in src/collocation/logspline.jl) fits
+S_T/F(0,T) = A_T exp(m_T(Z)), Z ~ N(0,1), with s = m' piecewise linear and positive on common knots, constant beyond (the
+exponential B-spline collocation of degree one, parameterized by its slopes). With s_{j,k} ≥ s_{j-1,k} at every knot, the
+ratio of consecutive collocations is increasing and the surface is free of calendar arbitrage; slopes interpolated linearly
+in time keep it so between the expiries. The fit is on arbitrage-free targets (`arbitrageFreeTargets`: the closest
+arbitrage-free piecewise linear prices to the quotes and a smooth prior beyond them, one sparse QP), by sequential QP on the
+slopes (floor κσ√T, roughness penalty λ), with 10, 17 and 31 knots.
+```julia
+surf, stages, targets = VolatilityModels.calibrateLogSplineSurface(expiries, forwards, strikes, vols; κ=0.2, λ=1e-6)
+VolatilityModels.priceEuropean(surf, true, strike, j) #undiscounted call of expiry index j
+VolatilityModels.priceEuropean(surf, true, strike, forward, t) #at any expiry t
+```

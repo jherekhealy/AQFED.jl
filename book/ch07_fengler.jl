@@ -25,13 +25,14 @@ end
 
 """knots uniform in local standard deviation (in the variable ∫ dy/√w(y)) over [min(-nsd s₀, y_L - min(3 s_L, log 4)),
 max(nsd s₀, y_R + min(3 s_R, log 4))], where s₀, s_L, s_R are the standard deviations √w at the money and at the first and
-last quotes: the grid extends the quoted range by three local standard deviations, at most a factor 4 in strike"""
-function fenglerKnots(w, yL, yR; npts=200, nsd=6.0, nfine=4001)
+last quotes: the grid extends the quoted range by three local standard deviations, at most a factor 4 in strike. w is
+continued beyond the quotes by extrapolatedTotalVariance, unless `continued` (w is then already continued)"""
+function fenglerKnots(w, yL, yR; npts=150, nsd=6.0, nfine=4001, continued=false)
     s = sqrt(w(0.0))
     lo = min(-nsd * s, yL - min(3sqrt(w(yL)), log(4.0)))
     hi = max(nsd * s, yR + min(3sqrt(w(yR)), log(4.0)))
     yy = collect(range(lo, hi, length=nfine))
-    iw = [1 / sqrt(max(extrapolatedTotalVariance(w, v, yL, yR), 1e-8)) for v in yy]
+    iw = [1 / sqrt(max(continued ? w(v) : extrapolatedTotalVariance(w, v, yL, yR), 1e-8)) for v in yy]
     z = cumsum(vcat(0.0, [(iw[i] + iw[i+1]) / 2 * (yy[i+1] - yy[i]) for i in 1:length(yy)-1]))
     ys = Float64[]
     for zi in range(0, z[end], length=npts)
@@ -47,7 +48,7 @@ right wing, about 6e-4 for Jäckel case I (strikes up to 113 times the forward) 
 method of Goldfarb and Idnani is exact; the interior point method of Clarabel is ten times faster but its solution is only
 accurate to about 1e-6 in price, which misses the prices of the far wing of Jäckel case I. No penalty on the squared
 density: λ=1e-12 is only a ridge for the positive definiteness required by Goldfarb-Idnani"""
-function fenglerProjection(w, tte, yL, yR; npts=200, λ=1e-12)
+function fenglerProjection(w, tte, yL, yR; npts=150, λ=1e-12)
     K = exp.(fenglerKnots(w, yL, yR, npts=npts))
     C = [Black.blackScholesFormula(true, k, 1.0, extrapolatedTotalVariance(w, log(k), yL, yR), 1.0, 1.0) for k in K]
     return VolatilityModels.calibrateFenglerSlice(tte, 1.0, K, C, ones(npts), λ=λ, solver="GI", eps=0.0)

@@ -1,0 +1,349 @@
+panel,plot,kind,label,x,y,z
+1,1,lines,Heston,0.7,29.017409168739718,NaN
+1,1,lines,Heston,0.725,28.067414565613657,NaN
+1,1,lines,Heston,0.75,27.113393254176454,NaN
+1,1,lines,Heston,0.775,26.153030098692113,NaN
+1,1,lines,Heston,0.8,25.184008598803214,NaN
+1,1,lines,Heston,0.825,24.204075632361917,NaN
+1,1,lines,Heston,0.85,23.211194929951983,NaN
+1,1,lines,Heston,0.875,22.203875168390454,NaN
+1,1,lines,Heston,0.9,21.18184958584576,NaN
+1,1,lines,Heston,0.925,20.147484550895957,NaN
+1,1,lines,Heston,0.95,19.108749509878802,NaN
+1,1,lines,Heston,0.975,18.085585712336737,NaN
+1,1,lines,Heston,1.0,17.123149966658417,NaN
+1,1,lines,Heston,1.025,16.312536525934103,NaN
+1,1,lines,Heston,1.05,15.780851669499684,NaN
+1,1,lines,Heston,1.075,15.573695771988099,NaN
+1,1,lines,Heston,1.1,15.604194025791143,NaN
+1,1,lines,Heston,1.125,15.771169189776355,NaN
+1,1,lines,Heston,1.15,16.011203157399557,NaN
+1,1,lines,Heston,1.175,16.289194920120924,NaN
+1,1,lines,Heston,1.2,16.585709488345802,NaN
+1,1,lines,Heston,1.225,16.889721990602286,NaN
+1,1,lines,Heston,1.25,17.19483468547373,NaN
+1,1,lines,Heston,1.275,17.49728248585785,NaN
+1,1,lines,Heston,1.3,17.794846068847757,NaN
+1,1,lines,Heston,1.325,18.086238157188838,NaN
+1,1,lines,Heston,1.35,18.370745392947548,NaN
+1,1,lines,Heston,1.375,18.648013208719632,NaN
+1,1,lines,Heston,1.4,18.917913335853562,NaN
+1,2,lines,Single step,0.7,29.612622622476138,NaN
+1,2,lines,Single step,0.725,28.510520216888345,NaN
+1,2,lines,Single step,0.75,27.40018075117302,NaN
+1,2,lines,Single step,0.775,26.280032777527566,NaN
+1,2,lines,Single step,0.8,25.148434428865578,NaN
+1,2,lines,Single step,0.825,24.004849781154803,NaN
+1,2,lines,Single step,0.85,22.849542409886357,NaN
+1,2,lines,Single step,0.875,21.684984347042636,NaN
+1,2,lines,Single step,0.9,20.517445961965723,NaN
+1,2,lines,Single step,0.925,19.360467308634107,NaN
+1,2,lines,Single step,0.95,18.24248919236257,NaN
+1,2,lines,Single step,0.975,17.224220009575404,NaN
+1,2,lines,Single step,1.0,16.436853767903845,NaN
+1,2,lines,Single step,1.025,16.070427044823226,NaN
+1,2,lines,Single step,1.05,15.980724676284153,NaN
+1,2,lines,Single step,1.075,16.041931298696372,NaN
+1,2,lines,Single step,1.1,16.187512310560006,NaN
+1,2,lines,Single step,1.125,16.381866240234075,NaN
+1,2,lines,Single step,1.15,16.60480627962396,NaN
+1,2,lines,Single step,1.175,16.84414486462648,NaN
+1,2,lines,Single step,1.2,17.092218504175513,NaN
+1,2,lines,Single step,1.225,17.344248551218485,NaN
+1,2,lines,Single step,1.25,17.596699991277394,NaN
+1,2,lines,Single step,1.275,17.847672569266393,NaN
+1,2,lines,Single step,1.3,18.095458473982678,NaN
+1,2,lines,Single step,1.325,18.339207847936358,NaN
+1,2,lines,Single step,1.35,18.578270197071145,NaN
+1,2,lines,Single step,1.375,18.81227713344282,NaN
+1,2,lines,Single step,1.4,19.04102700788286,NaN
+1,3,lines,2 steps,0.7,29.069308217740858,NaN
+1,3,lines,2 steps,0.725,28.014147451620303,NaN
+1,3,lines,2 steps,0.75,26.958466274813354,NaN
+1,3,lines,2 steps,0.775,25.901614559909596,NaN
+1,3,lines,2 steps,0.8,24.843029615474403,NaN
+1,3,lines,2 steps,0.825,23.783605825782463,NaN
+1,3,lines,2 steps,0.85,22.72540093859708,NaN
+1,3,lines,2 steps,0.875,21.673203303908732,NaN
+1,3,lines,2 steps,0.9,20.63603320372046,NaN
+1,3,lines,2 steps,0.925,19.629815954941783,NaN
+1,3,lines,2 steps,0.95,18.681621435909545,NaN
+1,3,lines,2 steps,0.975,17.83476793479473,NaN
+1,3,lines,2 steps,1.0,17.145925924262535,NaN
+1,3,lines,2 steps,1.025,16.672441901701276,NaN
+1,3,lines,2 steps,1.05,16.3930759941941,NaN
+1,3,lines,2 steps,1.075,16.26680034696773,NaN
+1,3,lines,2 steps,1.1,16.25105732531831,NaN
+1,3,lines,2 steps,1.125,16.31289247215308,NaN
+1,3,lines,2 steps,1.15,16.428424014618482,NaN
+1,3,lines,2 steps,1.175,16.580611589830387,NaN
+1,3,lines,2 steps,1.2,16.757418941865872,NaN
+1,3,lines,2 steps,1.225,16.950570150449717,NaN
+1,3,lines,2 steps,1.25,17.153774465429066,NaN
+1,3,lines,2 steps,1.275,17.36310347459831,NaN
+1,3,lines,2 steps,1.3,17.57524971236062,NaN
+1,3,lines,2 steps,1.325,17.78818456389861,NaN
+1,3,lines,2 steps,1.35,18.000344972493906,NaN
+1,3,lines,2 steps,1.375,18.21065306607341,NaN
+1,3,lines,2 steps,1.4,18.418357812480775,NaN
+1,4,lines,Local volatility,0.7,28.178485900803167,NaN
+1,4,lines,Local volatility,0.725,27.261630436487632,NaN
+1,4,lines,Local volatility,0.75,26.34691737421514,NaN
+1,4,lines,Local volatility,0.775,25.43417095669314,NaN
+1,4,lines,Local volatility,0.8,24.523351822518467,NaN
+1,4,lines,Local volatility,0.825,23.616141605613265,NaN
+1,4,lines,Local volatility,0.85,22.715456449815967,NaN
+1,4,lines,Local volatility,0.875,21.82683821718062,NaN
+1,4,lines,Local volatility,0.9,20.95905059864315,NaN
+1,4,lines,Local volatility,0.925,20.124564897804316,NaN
+1,4,lines,Local volatility,0.95,19.33940781679025,NaN
+1,4,lines,Local volatility,0.975,18.621677002862093,NaN
+1,4,lines,Local volatility,1.0,17.985833636485534,NaN
+1,4,lines,Local volatility,1.025,17.45229447689902,NaN
+1,4,lines,Local volatility,1.05,17.019302442215015,NaN
+1,4,lines,Local volatility,1.075,16.687865580641827,NaN
+1,4,lines,Local volatility,1.1,16.450398910176993,NaN
+1,4,lines,Local volatility,1.125,16.295635662994737,NaN
+1,4,lines,Local volatility,1.15,16.210918068174397,NaN
+1,4,lines,Local volatility,1.175,16.183764041536218,NaN
+1,4,lines,Local volatility,1.2,16.202954539120178,NaN
+1,4,lines,Local volatility,1.225,16.25920681962736,NaN
+1,4,lines,Local volatility,1.25,16.344259164874543,NaN
+1,4,lines,Local volatility,1.275,16.452124586623214,NaN
+1,4,lines,Local volatility,1.3,16.577278728884824,NaN
+1,4,lines,Local volatility,1.325,16.715744568011935,NaN
+1,4,lines,Local volatility,1.35,16.864182239507596,NaN
+1,4,lines,Local volatility,1.375,17.01993857454019,NaN
+1,4,lines,Local volatility,1.4,17.180907928943224,NaN
+2,1,lines,Heston,0.7,29.286812962930707,NaN
+2,1,lines,Heston,0.725,28.25915063157541,NaN
+2,1,lines,Heston,0.75,27.229415189662802,NaN
+2,1,lines,Heston,0.775,26.19523307587009,NaN
+2,1,lines,Heston,0.8,25.15424573424155,NaN
+2,1,lines,Heston,0.825,24.104179905334185,NaN
+2,1,lines,Heston,0.85,23.04301588752609,NaN
+2,1,lines,Heston,0.875,21.96935267017757,NaN
+2,1,lines,Heston,0.9,20.883179127787198,NaN
+2,1,lines,Heston,0.925,19.787510986396118,NaN
+2,1,lines,Heston,0.95,18.691942370107895,NaN
+2,1,lines,Heston,0.975,17.620524511224904,NaN
+2,1,lines,Heston,1.0,16.628817319217408,NaN
+2,1,lines,Heston,1.025,15.831836833886696,NaN
+2,1,lines,Heston,1.05,15.39138283618101,NaN
+2,1,lines,Heston,1.075,15.354877006910158,NaN
+2,1,lines,Heston,1.1,15.593601478604457,NaN
+2,1,lines,Heston,1.125,15.972616161917133,NaN
+2,1,lines,Heston,1.15,16.41474516172309,NaN
+2,1,lines,Heston,1.175,16.881174517667343,NaN
+2,1,lines,Heston,1.2,17.35245960646662,NaN
+2,1,lines,Heston,1.225,17.818727987414597,NaN
+2,1,lines,Heston,1.25,18.274976716572287,NaN
+2,1,lines,Heston,1.275,18.718766331582696,NaN
+2,1,lines,Heston,1.3,19.14904515628378,NaN
+2,1,lines,Heston,1.325,19.56552626517657,NaN
+2,1,lines,Heston,1.35,19.96834599100851,NaN
+2,1,lines,Heston,1.375,20.35787150654194,NaN
+2,1,lines,Heston,1.4,20.73459009513863,NaN
+2,2,lines,Single step,0.7,28.938802402835133,NaN
+2,2,lines,Single step,0.725,27.735476932007064,NaN
+2,2,lines,Single step,0.75,26.544290343240835,NaN
+2,2,lines,Single step,0.775,25.3646472972702,NaN
+2,2,lines,Single step,0.8,24.195942281553194,NaN
+2,2,lines,Single step,0.825,23.03908928983657,NaN
+2,2,lines,Single step,0.85,21.89602768051546,NaN
+2,2,lines,Single step,0.875,20.771409854178053,NaN
+2,2,lines,Single step,0.9,19.674271677180574,NaN
+2,2,lines,Single step,0.925,18.621634885832005,NaN
+2,2,lines,Single step,0.95,17.6462484091224,NaN
+2,2,lines,Single step,0.975,16.81381354664629,NaN
+2,2,lines,Single step,1.0,16.25893421335119,NaN
+2,2,lines,Single step,1.025,16.160108016242265,NaN
+2,2,lines,Single step,1.05,16.337389225224417,NaN
+2,2,lines,Single step,1.075,16.65175093766151,NaN
+2,2,lines,Single step,1.1,17.03443995839115,NaN
+2,2,lines,Single step,1.125,17.451036448221345,NaN
+2,2,lines,Single step,1.15,17.883443532069254,NaN
+2,2,lines,Single step,1.175,18.32167100663841,NaN
+2,2,lines,Single step,1.2,18.76002826391491,NaN
+2,2,lines,Single step,1.225,19.195354124237983,NaN
+2,2,lines,Single step,1.25,19.6254113679977,NaN
+2,2,lines,Single step,1.275,20.049233710546606,NaN
+2,2,lines,Single step,1.3,20.465827998777613,NaN
+2,2,lines,Single step,1.325,20.874822204364175,NaN
+2,2,lines,Single step,1.35,21.27590456780207,NaN
+2,2,lines,Single step,1.375,21.66892784066571,NaN
+2,2,lines,Single step,1.4,22.0538359606815,NaN
+2,3,lines,2 steps,0.7,28.14268858986326,NaN
+2,3,lines,2 steps,0.725,27.04765776712577,NaN
+2,3,lines,2 steps,0.75,25.9682155873744,NaN
+2,3,lines,2 steps,0.775,24.904908114297715,NaN
+2,3,lines,2 steps,0.8,23.858505384151137,NaN
+2,3,lines,2 steps,0.825,22.831876528304907,NaN
+2,3,lines,2 steps,0.85,21.829418223837,NaN
+2,3,lines,2 steps,0.875,20.858889585961617,NaN
+2,3,lines,2 steps,0.9,19.93273684894405,NaN
+2,3,lines,2 steps,0.925,19.07032391845747,NaN
+2,3,lines,2 steps,0.95,18.301147100832964,NaN
+2,3,lines,2 steps,0.975,17.667916201713034,NaN
+2,3,lines,2 steps,1.0,17.220107102551964,NaN
+2,3,lines,2 steps,1.025,16.999212630229955,NaN
+2,3,lines,2 steps,1.05,16.965746271721443,NaN
+2,3,lines,2 steps,1.075,17.070224715488987,NaN
+2,3,lines,2 steps,1.1,17.268992546916177,NaN
+2,3,lines,2 steps,1.125,17.531376282129248,NaN
+2,3,lines,2 steps,1.15,17.836605428080883,NaN
+2,3,lines,2 steps,1.175,18.17052001535853,NaN
+2,3,lines,2 steps,1.2,18.523348361690328,NaN
+2,3,lines,2 steps,1.225,18.88840795472525,NaN
+2,3,lines,2 steps,1.25,19.260465378603005,NaN
+2,3,lines,2 steps,1.275,19.636178790471426,NaN
+2,3,lines,2 steps,1.3,20.012550779674005,NaN
+2,3,lines,2 steps,1.325,20.387639771689553,NaN
+2,3,lines,2 steps,1.35,20.759851239086572,NaN
+2,3,lines,2 steps,1.375,21.128012749987292,NaN
+2,3,lines,2 steps,1.4,21.49124833745029,NaN
+2,4,lines,Local volatility,0.7,26.88047330475159,NaN
+2,4,lines,Local volatility,0.725,25.986829062297158,NaN
+2,4,lines,Local volatility,0.75,25.10741209387351,NaN
+2,4,lines,Local volatility,0.775,24.244464937213646,NaN
+2,4,lines,Local volatility,0.8,23.400603097504607,NaN
+2,4,lines,Local volatility,0.825,22.581044002159555,NaN
+2,4,lines,Local volatility,0.85,21.79245206596584,NaN
+2,4,lines,Local volatility,0.875,21.044037664038996,NaN
+2,4,lines,Local volatility,0.9,20.346873355872667,NaN
+2,4,lines,Local volatility,0.925,19.712779386386895,NaN
+2,4,lines,Local volatility,0.95,19.152906691400872,NaN
+2,4,lines,Local volatility,0.975,18.6762904954559,NaN
+2,4,lines,Local volatility,1.0,18.28603533627209,NaN
+2,4,lines,Local volatility,1.025,17.992106355351986,NaN
+2,4,lines,Local volatility,1.05,17.785788054825126,NaN
+2,4,lines,Local volatility,1.075,17.666322822490546,NaN
+2,4,lines,Local volatility,1.1,17.628464129525522,NaN
+2,4,lines,Local volatility,1.125,17.66575123367617,NaN
+2,4,lines,Local volatility,1.15,17.770676157231385,NaN
+2,4,lines,Local volatility,1.175,17.934774146620143,NaN
+2,4,lines,Local volatility,1.2,18.14896200684378,NaN
+2,4,lines,Local volatility,1.225,18.404148703600193,NaN
+2,4,lines,Local volatility,1.25,18.690843359870495,NaN
+2,4,lines,Local volatility,1.275,19.000900007080222,NaN
+2,4,lines,Local volatility,1.3,19.32646168331405,NaN
+2,4,lines,Local volatility,1.325,19.66137426205077,NaN
+2,4,lines,Local volatility,1.35,20.00057030346428,NaN
+2,4,lines,Local volatility,1.375,20.34022331849288,NaN
+2,4,lines,Local volatility,1.4,20.67753773590958,NaN
+3,1,lines,Heston,0.7,29.30581785020298,NaN
+3,1,lines,Heston,0.725,28.271194238199538,NaN
+3,1,lines,Heston,0.75,27.234918000223,NaN
+3,1,lines,Heston,0.775,26.19459465685847,NaN
+3,1,lines,Heston,0.8,25.14784659962609,NaN
+3,1,lines,Heston,0.825,24.092383321459852,NaN
+3,1,lines,Heston,0.85,23.026170025226463,NaN
+3,1,lines,Heston,0.875,21.947794081531082,NaN
+3,1,lines,Heston,0.9,20.857239955242573,NaN
+3,1,lines,Heston,0.925,19.75753601901716,NaN
+3,1,lines,Heston,0.95,18.658332079580923,NaN
+3,1,lines,Heston,0.975,17.58384797615833,NaN
+3,1,lines,Heston,1.0,16.590110230407696,NaN
+3,1,lines,Heston,1.025,15.793287830121686,NaN
+3,1,lines,Heston,1.05,15.357060949500834,NaN
+3,1,lines,Heston,1.075,15.329498235543815,NaN
+3,1,lines,Heston,1.1,15.5803215214855,NaN
+3,1,lines,Heston,1.125,15.972982769656879,NaN
+3,1,lines,Heston,1.15,16.42943879791981,NaN
+3,1,lines,Heston,1.175,16.910461530062456,NaN
+3,1,lines,Heston,1.2,17.396402414763315,NaN
+3,1,lines,Heston,1.225,17.877281704603437,NaN
+3,1,lines,Heston,1.25,18.34803593718935,NaN
+3,1,lines,Heston,1.275,18.806189353289817,NaN
+3,1,lines,Heston,1.3,19.25066743885019,NaN
+3,1,lines,Heston,1.325,19.681168459488553,NaN
+3,1,lines,Heston,1.35,20.097819063739745,NaN
+3,1,lines,Heston,1.375,20.500980214160418,NaN
+3,1,lines,Heston,1.4,20.891135459612904,NaN
+3,2,lines,Single step,0.7,27.027578049714556,NaN
+3,2,lines,Single step,0.725,26.029878483007717,NaN
+3,2,lines,Single step,0.75,25.046374012651913,NaN
+3,2,lines,Single step,0.775,24.077825418037765,NaN
+3,2,lines,Single step,0.8,23.1231081101433,NaN
+3,2,lines,Single step,0.825,22.184476848041648,NaN
+3,2,lines,Single step,0.85,21.264036510070465,NaN
+3,2,lines,Single step,0.875,20.367204219893917,NaN
+3,2,lines,Single step,0.9,19.503640549817312,NaN
+3,2,lines,Single step,0.925,18.690407783489338,NaN
+3,2,lines,Single step,0.95,17.95897081818589,NaN
+3,2,lines,Single step,0.975,17.36956637675823,NaN
+3,2,lines,Single step,1.0,17.03482907584875,NaN
+3,2,lines,Single step,1.025,17.10659069581155,NaN
+3,2,lines,Single step,1.05,17.40982625134859,NaN
+3,2,lines,Single step,1.075,17.825252109219612,NaN
+3,2,lines,Single step,1.1,18.292165358296536,NaN
+3,2,lines,Single step,1.125,18.780151400235066,NaN
+3,2,lines,Single step,1.15,19.2733677891923,NaN
+3,2,lines,Single step,1.175,19.76323864469116,NaN
+3,2,lines,Single step,1.2,20.245155623396098,NaN
+3,2,lines,Single step,1.225,20.717138810679177,NaN
+3,2,lines,Single step,1.25,21.177515711651264,NaN
+3,2,lines,Single step,1.275,21.626537055216147,NaN
+3,2,lines,Single step,1.3,22.063618813528127,NaN
+3,2,lines,Single step,1.325,22.489211095438126,NaN
+3,2,lines,Single step,1.35,22.9036406303478,NaN
+3,2,lines,Single step,1.375,23.30729326448713,NaN
+3,2,lines,Single step,1.4,23.700592945337487,NaN
+3,3,lines,2 steps,0.7,25.88732516442019,NaN
+3,3,lines,2 steps,0.725,25.03525335962265,NaN
+3,3,lines,2 steps,0.75,24.202070200941872,NaN
+3,3,lines,2 steps,0.775,23.390281357972505,NaN
+3,3,lines,2 steps,0.8,22.600049780074734,NaN
+3,3,lines,2 steps,0.825,21.835822348533558,NaN
+3,3,lines,2 steps,0.85,21.10174997253234,NaN
+3,3,lines,2 steps,0.875,20.40549556418443,NaN
+3,3,lines,2 steps,0.9,19.75828074360188,NaN
+3,3,lines,2 steps,0.925,19.1761832434649,NaN
+3,3,lines,2 steps,0.95,18.682221352538413,NaN
+3,3,lines,2 steps,0.975,18.307481135415667,NaN
+3,3,lines,2 steps,1.0,18.08152920411923,NaN
+3,3,lines,2 steps,1.025,18.035721073723366,NaN
+3,3,lines,2 steps,1.05,18.12654888142741,NaN
+3,3,lines,2 steps,1.075,18.317566796611423,NaN
+3,3,lines,2 steps,1.1,18.57506778702089,NaN
+3,3,lines,2 steps,1.125,18.875476828015724,NaN
+3,3,lines,2 steps,1.15,19.202953878633704,NaN
+3,3,lines,2 steps,1.175,19.546793875798137,NaN
+3,3,lines,2 steps,1.2,19.899814324945982,NaN
+3,3,lines,2 steps,1.225,20.257681990640314,NaN
+3,3,lines,2 steps,1.25,20.61649339634746,NaN
+3,3,lines,2 steps,1.275,20.974842196059384,NaN
+3,3,lines,2 steps,1.3,21.330485353464013,NaN
+3,3,lines,2 steps,1.325,21.68264843047839,NaN
+3,3,lines,2 steps,1.35,22.030571277031825,NaN
+3,3,lines,2 steps,1.375,22.37371481493813,NaN
+3,3,lines,2 steps,1.4,22.71171852888751,NaN
+3,4,lines,Local volatility,0.7,23.88525924337427,NaN
+3,4,lines,Local volatility,0.725,23.325510003527725,NaN
+3,4,lines,Local volatility,0.75,22.7857760778316,NaN
+3,4,lines,Local volatility,0.775,22.270512032503586,NaN
+3,4,lines,Local volatility,0.8,21.78019196525251,NaN
+3,4,lines,Local volatility,0.825,21.320110287296888,NaN
+3,4,lines,Local volatility,0.85,20.89326563977324,NaN
+3,4,lines,Local volatility,0.875,20.503957451000048,NaN
+3,4,lines,Local volatility,0.9,20.156001025946125,NaN
+3,4,lines,Local volatility,0.925,19.852182220757157,NaN
+3,4,lines,Local volatility,0.95,19.594322590847103,NaN
+3,4,lines,Local volatility,0.975,19.383293579639993,NaN
+3,4,lines,Local volatility,1.0,19.214889543760556,NaN
+3,4,lines,Local volatility,1.025,19.100657014161907,NaN
+3,4,lines,Local volatility,1.05,19.026494026360552,NaN
+3,4,lines,Local volatility,1.075,18.994356053794803,NaN
+3,4,lines,Local volatility,1.1,19.001791351746597,NaN
+3,4,lines,Local volatility,1.125,19.046154054187912,NaN
+3,4,lines,Local volatility,1.15,19.12455302588177,NaN
+3,4,lines,Local volatility,1.175,19.233696316842668,NaN
+3,4,lines,Local volatility,1.2,19.370096677914308,NaN
+3,4,lines,Local volatility,1.225,19.530789866136413,NaN
+3,4,lines,Local volatility,1.25,19.711440549287698,NaN
+3,4,lines,Local volatility,1.275,19.909626607795182,NaN
+3,4,lines,Local volatility,1.3,20.12109685406083,NaN
+3,4,lines,Local volatility,1.325,20.34316353136798,NaN
+3,4,lines,Local volatility,1.35,20.573030615511822,NaN
+3,4,lines,Local volatility,1.375,20.80823359835551,NaN
+3,4,lines,Local volatility,1.4,21.046693892237876,NaN

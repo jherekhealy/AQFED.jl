@@ -178,8 +178,8 @@ bstrikes = range(0.75,stop=1.25,length=51)
 for strike = bstrikes
     isCall = strike > 1.0
 refPrice = Basket.priceEuropean(Basket.QuadBasketPricer(AQFED.Math.GaussLegendre(64*2)), isCall, strike, discountFactor, spot, forward, tvarATM, weights, correlation,isSplit=true)
-vol1 = AQFED.Black.impliedVolatility(true,Bachelier.bachelierFormula(true, f*strike, f, sqrt(AQFED.TermStructure.normalVarianceByMoneyness(sectionSPX,f-f*strike)),tte,discountFactor),f,f*strike,tte,discountFactor)
-vol2 = AQFED.Black.impliedVolatility(true,Bachelier.bachelierFormula(true, f2*strike, f2, sqrt(AQFED.TermStructure.normalVarianceByMoneyness(sectionTSLA,f2-f2*strike)),tte,discountFactor),f2,f2*strike,tte,discountFactor)
+vol1 = AQFED.Black.impliedVolatility(true,Bachelier.bachelierFormula(true, f*strike, f, sqrt(AQFED.TermStructure.normalVarianceByMoneyness(sectionSPX,f*strike-f)),tte,discountFactor),f,f*strike,tte,discountFactor)
+vol2 = AQFED.Black.impliedVolatility(true,Bachelier.bachelierFormula(true, f2*strike, f2, sqrt(AQFED.TermStructure.normalVarianceByMoneyness(sectionTSLA,f2*strike-f2)),tte,discountFactor),f2,f2*strike,tte,discountFactor)
 tvar = [vol1^2 * tte, vol2^2 * tte]
 refPriceB = Basket.priceEuropean(Basket.QuadBasketPricer(AQFED.Math.GaussLegendre(64*2)), isCall, strike, discountFactor, spot, forward, tvar, weights, correlation,isSplit=true)
 price = Basket.priceEuropean(Basket.SABRBasketPricer{Basket.SingleStochasticVol}(),isCall,strike,discountFactor,spot,forward,[sectionSPX,sectionTSLA],weights,correlation)

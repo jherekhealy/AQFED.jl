@@ -2,7 +2,7 @@
 # quasi Monte-Carlo convergence, stochastic local volatility calibration.
 
 @figure "integrand_heston_angle0" begin
-    fig = bookFigure(size=(800, 400))
+    fig = bookFigure(size=(800, 260), figure_padding=(2, 22, 2, 4))
     ax = bookAxis(fig[1, 1], xlabel="u", ylabel="Integrand", xscale=log10)
     for (file, label) in (("integrand_heston_angle0.txt", "0"), ("integrand_heston_angle1.txt", "π/12"))
         df = readtable(file)
@@ -15,16 +15,24 @@
 end
 
 @figure "kahale_closed_8" begin
-    df = readtable("kahale_closed_8.txt")
-    fig = bookFigure(size=(1000, 800))
-    panels = [("κ", df.Kappa, identity), ("σ", df.Sigma, identity), ("√θ", sqrt.(df.Theta), identity), ("√V₀", sqrt.(df.V0), identity), ("RMSE", df.RMSE, log10)]
-    axes = [bookAxis(fig[i, 1], ylabel=label, xlabel=i == 5 ? "Iterations" : "", yscale=scale) for (i, (label, _, scale)) in enumerate(panels)]
-    for (i, (_, y, _)) in enumerate(panels)
-        lines!(axes[i], df.Iteration, y, color=PALETTE[i])
-        i < 5 && hidexdecorations!(axes[i], grid=false)
+    df = readcsv("heston_legacy_guess_paths.csv") #computed in ch09_heston_calibration.jl
+    fig = bookFigure(size=(900, 420))
+    panels = [("κ", :kappa, identity), ("σ", :sigma, identity), ("ρ", :rho, identity), ("√θ", :theta, sqrt), ("√v₀", :v0, sqrt), ("RMSE", :RMSE, identity)]
+    axes = Axis[]
+    for (i, (label, col, f)) in enumerate(panels)
+        ax = bookAxis(fig[(i - 1) ÷ 3 + 1, (i - 1) % 3 + 1], ylabel=label, xlabel=i > 3 ? "Iteration" : "",
+            yscale=col in (:RMSE, :v0) ? log10 : identity, yticks=col == :v0 ? ([0.03, 0.1, 0.3, 1], ["0.03", "0.1", "0.3", "1"]) : Makie.automatic)
+        i <= 3 && hidexdecorations!(ax, grid=false)
+        for (j, transform) in enumerate(("Cosine", "Logistic", "Clipped steps"))
+            d = df[df.Transform .== transform, :]
+            stairs!(ax, d.Iteration, f.(d[!, col]), step=:post, color=PALETTE[j], label=transform)
+        end
+        push!(axes, ax)
     end
     linkxaxes!(axes...)
-    rowgap!(fig.layout, 4)
+    axislegend(axes[end], position=:rt, framevisible=false, rowgap=0, padding=(2, 2, 2, 2))
+    rowgap!(fig.layout, 6)
+    colgap!(fig.layout, 12)
     fig
 end
 
@@ -33,8 +41,9 @@ function cosErrorSurface(file; columns=12)
     m = readmatrix(file)[:, 1:columns]
     expiries = [0.057534247, 0.153424658, 0.230136986, 0.479452055, 0.728767123, 1.22739726, 1.726027397, 2.243835616, 2.742465753, 3.24109589, 4.238356164]
     strikes = [1008, 1209.6, 1411.2, 1612.8, 1814.4, 1915.2, 2016, 2116.8, 2217.6, 2419.2, 2620.8, 3024]
-    fig = bookFigure(size=(600, 600))
-    surface3D!(fig[1, 1], expiries, strikes, abs.(m), xlabel="Expiry", ylabel="Strike", zlabel="Error", azimuth=1.25π, elevation=0.2π, zrange=(0, 0.02))
+    fig = bookFigure(size=(600, 445), figure_padding=(0, 0, 0, 0))
+    surface3D!(fig[1, 1], expiries, strikes, abs.(m), xlabel="Expiry", ylabel="Strike", zlabel="Error", azimuth=1.25π, elevation=0.2π, zrange=(0, 0.02),
+        protrusions=(70, 20, 60, 0))
     return fig
 end
 @figure "heston_cos3d" cosErrorSurface("heston_cos3d.txt")
@@ -175,8 +184,8 @@ const HESTONTD_PATH_SUFFIX = ""
 const VOLATILITY_PATH_SEED = 7
 
 const HESTON_CONSTANT_2010 = (v0=0.07093860933433274, κ=0.8284272454251295, θ=0.08423535683329449, σ=0.4293947711854393)
-const HESTONTD_KAPPA2_2010 = AQFED.TermStructure.HaganHestonPiecewiseParams{Float64}([0.27461541542162726, 0.2595950348073077, 0.26808982574600515, 0.26934167408666293, 0.2752669801070057, 0.2856987038294999, 0.2840274979524871, 0.2911137777444947, 0.28676432470283714, 0.2982736748189721, 0.30305460760572717], 2.0, [-0.33046713301768027, -0.2919570421871561, -0.6426589435056318, -0.9899995772821046, -0.3352689399265528, -0.9899996250510502, -0.29234198474847417, -0.6456793493511088, -0.29098389878173125, -0.548249267604537, -0.407609077835016], [2.1977068491208476, 2.3119563733959128, 2.006099144794511, 0.3924131843056486, 3.647379368661464, 0.9360405392243931, 4.322969674240923, 2.415051257134871, 5.356052999395499, 4.045436371729674, 5.963020006124786], [0.0, 0.057534247, 0.153424658, 0.230136986, 0.479452055, 0.728767123, 1.22739726, 1.726027397, 2.243835616, 2.742465753, 3.24109589])
-const HESTONTD_KAPPA5_2010 = AQFED.TermStructure.HaganHestonPiecewiseParams{Float64}([0.27450249506335317, 0.25977235437080537, 0.26782880425875416, 0.26902117368130685, 0.27537328968572994, 0.2863900567537211, 0.2848359412033214, 0.2909692590786829, 0.28852980357513586, 0.2986757658620479, 0.30574713843468165], 5.0, [-0.3049836598089387, -0.33507082481344685, -0.32640906322878227, -0.989997588383315, -0.33225882447091715, -0.46706764129394485, -0.40829333086320274, -0.4297992996849096, -0.4112784949897249, -0.43032374305429066, -0.4425848812559059], [2.5881625681414024, 2.543601337019924, 4.9985363916080665, 0.9688728320645006, 5.82025957219315, 4.944006573955143, 7.165629741910108, 8.411076713057739, 10.162128575566362, 11.514938427839637, 14.027108114664067], [0.0, 0.057534247, 0.153424658, 0.230136986, 0.479452055, 0.728767123, 1.22739726, 1.726027397, 2.243835616, 2.742465753, 3.24109589])
+const HESTONTD_KAPPA2_2010 = AQFED.TermStructure.HaganHestonPiecewiseParams([0.27461541542162726, 0.2595950348073077, 0.26808982574600515, 0.26934167408666293, 0.2752669801070057, 0.2856987038294999, 0.2840274979524871, 0.2911137777444947, 0.28676432470283714, 0.2982736748189721, 0.30305460760572717], 2.0, [-0.33046713301768027, -0.2919570421871561, -0.6426589435056318, -0.9899995772821046, -0.3352689399265528, -0.9899996250510502, -0.29234198474847417, -0.6456793493511088, -0.29098389878173125, -0.548249267604537, -0.407609077835016], [2.1977068491208476, 2.3119563733959128, 2.006099144794511, 0.3924131843056486, 3.647379368661464, 0.9360405392243931, 4.322969674240923, 2.415051257134871, 5.356052999395499, 4.045436371729674, 5.963020006124786], [0.0, 0.057534247, 0.153424658, 0.230136986, 0.479452055, 0.728767123, 1.22739726, 1.726027397, 2.243835616, 2.742465753, 3.24109589])
+const HESTONTD_KAPPA5_2010 = AQFED.TermStructure.HaganHestonPiecewiseParams([0.27450249506335317, 0.25977235437080537, 0.26782880425875416, 0.26902117368130685, 0.27537328968572994, 0.2863900567537211, 0.2848359412033214, 0.2909692590786829, 0.28852980357513586, 0.2986757658620479, 0.30574713843468165], 5.0, [-0.3049836598089387, -0.33507082481344685, -0.32640906322878227, -0.989997588383315, -0.33225882447091715, -0.46706764129394485, -0.40829333086320274, -0.4297992996849096, -0.4112784949897249, -0.43032374305429066, -0.4425848812559059], [2.5881625681414024, 2.543601337019924, 4.9985363916080665, 0.9688728320645006, 5.82025957219315, 4.944006573955143, 7.165629741910108, 8.411076713057739, 10.162128575566362, 11.514938427839637, 14.027108114664067], [0.0, 0.057534247, 0.153424658, 0.230136986, 0.479452055, 0.728767123, 1.22739726, 1.726027397, 2.243835616, 2.742465753, 3.24109589])
 
 #dt keeps the rounding of the former code: with a large α̃, a path close to zero amplifies it, and the sample path changes after a few years
 function hestonVariancePath(p, n, seed=nothing)
@@ -236,8 +245,9 @@ hestonVolatilityPathFigure(file, series) = hestonVolatilityPathFigure(series; fi
 ## the same with the calibrated Schöbel-Zhu model, whose volatility goes negative, and with the two variances of the calibrated Double Heston model
 
 const SCHOBELZHU_2010 = (v0=0.26239704055254287, κ=0.7386193638419278, θ=0.21511046752047921, σ=0.21189212665310628)
-const DOUBLE_HESTON_1 = (v0=0.029, κ=4.847, θ=0.027, σ=1.082)
-const DOUBLE_HESTON_2 = (v0=0.044, κ=0.009, θ=0.840, σ=0.259)
+#Table tbl:double_heston_calibration (DE-LM, book/data/heston_guess_models.csv)
+const DOUBLE_HESTON_1 = (v0=0.024453, κ=4.4352, θ=0.023887, σ=1.0802)
+const DOUBLE_HESTON_2 = (v0=0.047295, κ=0.10983, θ=0.10711, σ=0.27836)
 
 function schobelZhuVolatilityPath(p, n, seed)
     Random.seed!(seed)

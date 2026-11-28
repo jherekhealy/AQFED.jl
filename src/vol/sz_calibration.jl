@@ -16,6 +16,7 @@ function calibrateSchobelZhuFromPrices(
 	isRelative = false,
 	method = "Joshi-Yang",
 	minimizer = "DE",
+	autodiff = :single, # :forwarddiff differentiates the price residuals with ForwardDiff
 	) where {T}
 	# uPrices = zeros(T, length(ts),length(strikes))))
 	# uWeights = zeros(T, length(ts),length(strikes))
@@ -95,7 +96,12 @@ function calibrateSchobelZhuFromPrices(
 	end
 	println("Result DE ", result, " ", GlobalOptimization.minimizer(optim))
 	rx = GlobalOptimization.minimizer(optim) #calibrated params.
-	gnRmse = GaussNewton.optimize!(objectiveN, rx, out, autodiff = :single)
+	gnRmse = if autodiff == :forwarddiff
+		szJacobian!(J, x) = ForwardDiff.jacobian!(J, objectiveN, similar(out), x)
+		GaussNewton.optimize!(objectiveN, szJacobian!, rx, out)
+	else
+		GaussNewton.optimize!(objectiveN, rx, out, autodiff = autodiff)
+	end
 	println("Result GN ", gnRmse)
 	x =rx
 	rmse = norm(uWeights) * GlobalOptimization.minimum(optim) / sqrt(size(prices, 1) * size(prices, 2)) #very close to truncated vol rmse.

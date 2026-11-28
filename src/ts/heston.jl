@@ -2,12 +2,17 @@ import CharFuncPricing: DoubleHestonParams, HestonParams, HestonTSParams
 export HaganHestonPiecewiseParams, makeHestonTSParams,makeHaganHestonPiecewiseParams, HestonModel
 
 
-struct HaganHestonPiecewiseParams{T}
+struct HaganHestonPiecewiseParams{T,TT}
     leverage::Vector{T}
     κ::T
     ρ::Vector{T}
     σ::Vector{T}
-    startTime::Vector{T}
+    startTime::Vector{TT}
+end
+#parameters promoted to a common number type (e.g. ForwardDiff.Dual when differentiating), times kept as given.
+function HaganHestonPiecewiseParams(leverage::AbstractVector, κ, ρ::AbstractVector, σ::AbstractVector, startTime::AbstractVector)
+    T = promote_type(eltype(leverage), typeof(κ), eltype(ρ), eltype(σ))
+    return HaganHestonPiecewiseParams{T,eltype(startTime)}(convert(Vector{T}, leverage), convert(T, κ), convert(Vector{T}, ρ), convert(Vector{T}, σ), collect(startTime))
 end
 
 function makeHaganHestonPiecewiseParams(p::HestonParams)  
@@ -34,22 +39,23 @@ function makeHestonTSParams(p::HaganHestonPiecewiseParams; tte=10.0)
     #time change t'=int sigma^2 du
     lastIndex = searchsortedfirst(p.startTime,tte)
     ts = vcat(p.startTime[1:lastIndex-1],tte)
-    τsum = zero(p.σ[1])
+    T = promote_type(eltype(p.leverage), typeof(tte))
+    τsum = zero(T)
     n = length(ts) 
-    κ = zeros(n-1)
-    σ = zeros(n-1)
-    θ = zeros(n-1)
-    startTime = zeros(n-1)    
+    κ = zeros(T, n-1)
+    σ = zeros(T, n-1)
+    θ = zeros(T, n-1)
+    startTime = zeros(T, n-1)    
     for i = 1:n-1
         startTime[i] = τsum
         dt = ts[i+1]-ts[i]
         τsum += p.leverage[i]^2 * dt        
         κ[i] = p.κ / p.leverage[i]^2
         σ[i] = p.σ[i] / p.leverage[i]
-        θ[i] = 1.0
+        θ[i] = one(T)
     end
-    v0 = 1.0
-    return HestonTSParams(v0, κ, θ, p.ρ, σ, startTime), τsum
+    v0 = one(T)
+    return HestonTSParams(v0, κ, θ, convert(Vector{T}, p.ρ), σ, startTime), τsum
     #NOTE: in between times, models are not equivalent.
 end
 

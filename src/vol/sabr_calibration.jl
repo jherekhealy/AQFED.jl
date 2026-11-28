@@ -106,7 +106,7 @@ end
 #vol is normal vol
 function initialGuessNormalATM(f::Float64, term::Float64, β::Float64, vol::Float64, dvol::Float64, d2vol::Float64)
 	nuSq = (3 * vol * d2vol - (β^2 + β) / 2 * vol^2 + 3vol * (dvol - β / 2 * vol) + 3 / 2 * (2dvol - β * vol)^2) / f^2
-	nu = sqrt(nuSq)
+	nu = sqrt(max(nuSq, 0.0))
 	rho = (2 * dvol - β * vol) / (f * nu)
 	SABRParams(vol / f^β, β, rho, nu) #vol is a normal (Bachelier) volatility: α = σN / f^β as before 8f8a083
 end
@@ -227,9 +227,11 @@ function calibrateNormalSABRSectionFromGuess(tte::T, forward::T, strikes::Abstra
 			fvec[i] = w[i] * (vol - normalVols[i])
 		end
 	end
-	ρinv = inv(ρTrans, guess.ρ)
+	#the ATM expansion guess may give |ρ| > 1 or an imaginary ν: clamp it inside the domain of the transformation
+	ρinv = inv(ρTrans, clamp(isnan(guess.ρ) ? 0.0 : guess.ρ, -0.99, 0.99))
+	ν0 = (isnan(guess.ν) || guess.ν <= 0) ? 0.1 : guess.ν
 	fit = LeastSquaresOptim.optimize!(
-		LeastSquaresProblem(x = [guess.α, ρinv, guess.ν], (f!) = obj!, autodiff = :central, #:forward is 4x faster than :central
+		LeastSquaresProblem(x = [guess.α, ρinv, ν0], (f!) = obj!, autodiff = :central, #:forward is 4x faster than :central
 			output_length = length(normalVols)),
 		LevenbergMarquardt();
 		iterations = 1000,

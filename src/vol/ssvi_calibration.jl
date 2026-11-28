@@ -1,6 +1,6 @@
 using Optim
-import AQFED.TermStructure: XSSVISection, varianceByLogmoneyness, VarianceSurfaceBySection
-export calibrateXSSVISection
+import AQFED.TermStructure: XSSVISection, varianceByLogmoneyness, VarianceSurfaceBySection, theta
+export calibrateXSSVISection, calibrateXSSVISurface, interpolateTotalVariance
 
 # ------------------------------------------------------------------
 # 1. Section Calibration
@@ -20,83 +20,138 @@ function findZeroClosestIndex(ys)
 end
 
 # Fixed outer signature forwarding
-calibrateXSSVISection(tte, forward, xs, vols, weights; prevSection=nothing, samplingLength=11, nLevel=6) = 
-    calibrateXSSVISection(tte, forward, zeros(LogmoneynessAxisTransformation, length(xs)), xs, vols, weights; 
-                          prevSection=prevSection, samplingLength=samplingLength, nLevel=nLevel)
+calibrateXSSVISection(tte, forward, xs, vols, weights; kwargs...) =
+    calibrateXSSVISection(tte, forward, zeros(LogmoneynessAxisTransformation, length(xs)), xs, vols, weights; kwargs...)
 
+"""
+    interpolateTotalVariance(ys, ws, y)
+
+Total variance at the log-moneyness `y`, from the total variances `ws` quoted at the increasing log-moneyness `ys`: the parabola
+through the two quotes bracketing `y` and the closer of their outer neighbours (linear with two quotes). Flat beyond the quotes.
+"""
+function interpolateTotalVariance(ys, ws, y)
+    n = length(ys)
+    y <= ys[1] && return ws[1]
+    y >= ys[n] && return ws[n]
+    j = min(searchsortedlast(ys, y), n - 1)
+    if n < 3
+        u = (y - ys[j]) / (ys[j+1] - ys[j])
+        return (1 - u) * ws[j] + u * ws[j+1]
+    end
+    i = j == 1 ? 1 : j + 1 == n ? j - 1 : (y - ys[j-1] < ys[j+2] - y ? j - 1 : j)
+    y1, y2, y3 = ys[i], ys[i+1], ys[i+2]
+    return ws[i] * (y - y2) * (y - y3) / ((y1 - y2) * (y1 - y3)) + ws[i+1] * (y - y1) * (y - y3) / ((y2 - y1) * (y2 - y3)) +
+           ws[i+2] * (y - y1) * (y - y2) / ((y3 - y1) * (y3 - y2))
+end
+
+"""
+    calibrateXSSVISection(tte, forward, axisTransforms, xs, vols, weights; prevSection, nextSection, samplingLength=11, nLevel=6)
+
+xSSVI slice anchored at the forward, y* = 0 and θ* = `interpolateTotalVariance` at y = 0 (`anchor=:forward`), or at the quote closest to the forward, (y*, θ*) = (yⱼ, σⱼ²T) (`anchor=:quote`), by the algorithm of Corbetta et al. (2019):
+sample `samplingLength` values of ρ in [-0.99, 0.99]; for each ρ, minimize the weighted sum of squared volatility errors in ψ by
+Brent's method over the interval of the no-arbitrage bounds; keep the best ρ and repeat on ±one grid step around it, `nLevel` times.
+
+Butterfly bounds: 0 < ψ < min(ψ⁺(ρ, y*, θ*), 4/(1+|ρ|)), and ψ < θ*/(ρy*) if ρy* > 0 (θ > 0).
+Calendar bounds with a previous slice (forward in time): ψ ≥ ψᵢ₋₁(1∓ρᵢ₋₁)/(1∓ρ) and θ = θ* - ρψy* ≥ θᵢ₋₁.
+With a next slice (backward in time, for the shortest expiries): ψ ≤ ψᵢ₊₁(1∓ρᵢ₊₁)/(1∓ρ) and θ ≤ θᵢ₊₁.
+A value of ρ whose interval in ψ is empty is skipped. An error is thrown when no ρ is feasible. With the anchor at the forward,
+θ = θ* and the calendar condition on θ does not depend on (ρ, ψ): θ* is then raised to θᵢ₋₁ (lowered to θᵢ₊₁) when the market
+at-the-money total variance violates it.
+"""
 function calibrateXSSVISection(
-    tte, forward, axisTransforms::Vector{U}, xs, vols, weights; 
-    prevSection=nothing, samplingLength=11, nLevel=6
+    tte, forward, axisTransforms::Vector{U}, xs, vols, weights;
+    prevSection=nothing, nextSection=nothing, samplingLength=11, nLevel=6, anchor::Symbol=:forward
 ) where {U<:AxisTransformation}
-    
     ys = map((trans, x, vol) -> convertToLogmoneyness(trans, x, vol), axisTransforms, xs, vols)
-    kstarIndex = findZeroClosestIndex(ys)
-    ystar = ys[kstarIndex]
-    θstar = vols[kstarIndex]^2 * tte
-
-    if prevSection !== nothing
-        θstar = max(θstar, prevSection.θstar + 1e-8)
+    if anchor == :forward && length(ys) >= 2
+        ystar = zero(ys[1])
+        perm = sortperm(ys)
+        θstar = interpolateTotalVariance(ys[perm], vols[perm] .^ 2 .* tte, ystar)
+        prevSection !== nothing && (θstar = max(θstar, theta(prevSection)))
+        nextSection !== nothing && (θstar = min(θstar, theta(nextSection)))
+    else
+        kstarIndex = argmin(abs.(ys))
+        ystar = ys[kstarIndex]
+        θstar = vols[kstarIndex]^2 * tte
     end
 
-    currentObj = 1e300
-    ψ = 0.0
-    ρ = 0.0
-    minRho = -0.99
-    maxRho = 0.99
+    function bounds(ρ)
+        lower = 1e-7
+        upper = min(ψplus(ρ, ystar, θstar), 4 / (1 + abs(ρ)))
+        ρ * ystar > 0 && (upper = min(upper, θstar / (ρ * ystar)))
+        # θ* - ρψy* ≥ θₚ (previous slice) or ≤ θₙ (next slice), as a bound on ψ
+        function thetaBound(θb, isLowerθ)
+            ρy = ρ * ystar
+            if ρy == 0
+                (isLowerθ ? θstar < θb : θstar > θb) && (upper = -Inf)
+            elseif (ρy > 0) == isLowerθ
+                upper = min(upper, (θstar - θb) / ρy)
+            else
+                lower = max(lower, (θstar - θb) / ρy)
+            end
+        end
+        if prevSection !== nothing
+            lower = max(lower, prevSection.ψ * (1 - prevSection.ρ) / (1 - ρ), prevSection.ψ * (1 + prevSection.ρ) / (1 + ρ))
+            thetaBound(theta(prevSection), true)
+        end
+        if nextSection !== nothing
+            upper = min(upper, nextSection.ψ * (1 - nextSection.ρ) / (1 - ρ), nextSection.ψ * (1 + nextSection.ρ) / (1 + ρ))
+            thetaBound(theta(nextSection), false)
+        end
+        return lower, upper
+    end
 
-    while nLevel > 0
+    function obj(ρ, ψ)
+        section = XSSVISection(ystar, θstar, ρ, ψ, tte, forward)
+        sum_err = zero(vols[1])
+        for (k, vol, w, trans) in zip(xs, vols, weights, axisTransforms)
+            y = solveLogmoneyness(trans, k, z -> varianceByLogmoneyness(section, z))
+            sum_err += w * (sqrt(varianceByLogmoneyness(section, y)) - vol)^2
+        end
+        return sum_err
+    end
+
+    currentObj = Inf
+    ψ = NaN
+    ρ = NaN
+    minRho, maxRho = -0.99, 0.99
+    for _ in 1:nLevel
         rhos = range(minRho, stop=maxRho, length=samplingLength)
         for rho in rhos
-            upper = min(ψplus(rho, ystar, θstar), 4 / (1 + abs(rho)))
-            ψlim = θstar / (rho * ystar)
-            if ψlim > 0
-                upper = min(upper, ψlim)
-            end
-
-            lower = 1e-7
-            if prevSection !== nothing
-                lower = max(lower, prevSection.ψ * (prevSection.θstar / θstar))
-            end
-
-            if lower >= upper
-                lower = max(1e-7, upper - 1e-6)
-            end
-
-            obj = function (ψ_val)
-                section = XSSVISection(ystar, θstar, rho, ψ_val, tte, forward)
-                sum_err = zero(vols[1])
-                for (k, vol, w, trans) in zip(xs, vols, weights, axisTransforms)
-                    y = solveLogmoneyness(trans, k, z -> varianceByLogmoneyness(section, z))
-                    sum_err += w * (sqrt(varianceByLogmoneyness(section, y)) - vol)^2
-                end
-                
-                if prevSection !== nothing
-                    for y in ys
-                        w_prev = varianceByLogmoneyness(prevSection, y) * prevSection.tte
-                        w_curr = varianceByLogmoneyness(section, y) * tte
-                        if w_curr < w_prev
-                            sum_err += 1e4 * (w_prev - w_curr)^2
-                        end
-                    end
-                end
-                return sum_err
-            end
-
-            res = Optim.optimize(obj, lower, upper - 1e-7)
+            lower, upper = bounds(rho)
+            lower < upper || continue
+            res = Optim.optimize(ψv -> obj(rho, ψv), lower, upper)
             if res.minimum < currentObj
                 currentObj = res.minimum
                 ψ = res.minimizer
                 ρ = rho
             end
         end
-
-        rhoWidth = rhos[2] - rhos[1]
-        minRho = max(-1.0, ρ - rhoWidth)
-        maxRho = min(1.0, ρ + rhoWidth)
-        nLevel -= 1
+        isnan(ρ) && throw(DomainError(tte, "no xSSVI slice satisfies the arbitrage constraints"))
+        rhoWidth = step(rhos)
+        minRho = max(-0.99, ρ - rhoWidth)
+        maxRho = min(0.99, ρ + rhoWidth)
     end
-
     return XSSVISection(ystar, θstar, ρ, ψ, tte, forward)
+end
+
+"""
+    calibrateXSSVISurface(ts, forwards, ys, vols, weights; startIndex=1, kwargs...)
+
+xSSVI slices free of calendar spread arbitrage: calibrate the slice `startIndex` alone, the next ones forward in time under the
+constraints of the previous slice, and the shorter ones backward in time under the constraints of the next slice.
+`ys[i]`, `vols[i]`, `weights[i]` are the log-moneyness, volatilities and weights of the expiry `ts[i]`.
+"""
+function calibrateXSSVISurface(ts, forwards, ys, vols, weights; startIndex=1, kwargs...)
+    sections = Vector{XSSVISection}(undef, length(ts))
+    sections[startIndex] = calibrateXSSVISection(ts[startIndex], forwards[startIndex], ys[startIndex], vols[startIndex], weights[startIndex]; kwargs...)
+    for i in startIndex+1:length(ts)
+        sections[i] = calibrateXSSVISection(ts[i], forwards[i], ys[i], vols[i], weights[i]; prevSection=sections[i-1], kwargs...)
+    end
+    for i in startIndex-1:-1:1
+        sections[i] = calibrateXSSVISection(ts[i], forwards[i], ys[i], vols[i], weights[i]; nextSection=sections[i+1], kwargs...)
+    end
+    return VarianceSurfaceBySection{XSSVISection}(sections, ts)
 end
 
 # ------------------------------------------------------------------

@@ -1,6 +1,10 @@
 #Stochastic collocation towards an exponential bspline and the normal density
+#LEGACY: the single-slice method of Le Floc'h and Oosterlee (2019, Part II), kept for the README examples and tests.
+#The same model (ln S a quadratic B-spline of Z, slopes piecewise linear, lognormal tails) is in logspline.jl
+#(Collocation.LogSplineModel), parameterized by the slopes at the knots, fitted by sequential QP, with surfaces
+#free of calendar arbitrage in vol/logspline_surface.jl. Prefer it for new work.
 using Roots
-import AQFED.Math: quadRootsReal, normcdf, normpdf, norminv, inv, ClosedTransformation, FitResult
+import AQFED.Math: quadRootsReal, normcdf, normpdf, norminv, inv, ClosedTransformation, FitResult, LogisticTransformation
 import AQFED.Black: blackScholesFormula, blackScholesVega, impliedVolatility
 using LeastSquaresOptim
 using BSplines
@@ -357,9 +361,8 @@ function fitExpBSplineBachelier(strikes, prices, weights, τ, forward, discountD
     # println("x=", x, " ",length(x))
     a = @. (-σ^2 / 2  + log(forward) + σ * x)
     b = copy(σ)
-    c = zeros(Float64, (n,1))
-    # pp = FastPP(2,a, b, c, x)
-    pp = QuadraticPP{Float64,Float64}(a, b, c, x)
+    c = zeros(Float64, (n - 1, 1))
+    pp = PP(2, a, b, c, x)
     isoc = ExpBSplineCollocation(pp, forward)
    #println(hermiteIntegral(isoc))
      adjustForward(isoc)

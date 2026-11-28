@@ -58,11 +58,11 @@ function priceEuropean(
     κ = ρAv * ρνAv * νAv + 2 * ρAv^2 * ν2AAv - 3 * ρAv^2 * νAv^2
     Γ = ϕ - κ + 2ϑ
     α = Δ
-     ν = sqrt(g + κ)
-    ρ = min(1.0 - 1e-12, max(-1.0 + 1e-12, η / ν)) #|ρ| = 1 makes the log below singular
+    ν = sqrt(max(g + κ, zero(T))) #g + κ may be negative for strongly negatively correlated assets: no smile left
+    ρ = ν > 0 ? min(1.0 - 1e-12, max(-1.0 + 1e-12, η / ν)) : zero(T) #|ρ| = 1 makes the log below singular
    tte = variance[1].tte
     σSBatm = α * (1 + ((2 - 3ρ^2) * ν^2 + 6Γ) * tte / 24)
-    σSB = if strike == x 
+    σSB = if strike == x || ν * abs(strike - x) <= 1e-12 * α
         σSBatm
     else
 
@@ -124,11 +124,11 @@ function priceEuropean(
     κ /= Δ^6
     Γ = ϕ - κ 
     α = Δ
-    ν = sqrt(g + κ)
-    ρ = min(1.0 - 1e-12, max(-1.0 + 1e-12, η / ν)) #|ρ| = 1 makes the log below singular
+    ν = sqrt(max(g + κ, zero(T))) #g + κ may be negative for strongly negatively correlated assets: no smile left
+    ρ = ν > 0 ? min(1.0 - 1e-12, max(-1.0 + 1e-12, η / ν)) : zero(T) #|ρ| = 1 makes the log below singular
     tte = variance[1].tte
     σSBatm = α * (1 + ((2 - 3ρ^2) * ν^2 + 6Γ) * tte / 24)
-    σSB = if strike == x 
+    σSB = if strike == x || ν * abs(strike - x) <= 1e-12 * α
         σSBatm
     else
 

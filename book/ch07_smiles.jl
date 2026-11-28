@@ -2,6 +2,7 @@
 # collocation, Andreasen-Huge. All data were persisted by earlier studies (Go code, AQFED tests).
 
 using AQFED
+import Distributions
 
 const VOL_LABEL = "Implied volatility in %"
 
@@ -47,14 +48,16 @@ end
 ## AAPL 1m (March 4, 2016) and 2y (January 19, 2018) as of February 12, 2016
 
 aapl1m() = readtable("aapl_160304_160212_am_prop_vol.txt")
+const AAPL_1M_FORWARD, AAPL_1M_TTE = 93.6769575815521, 0.057534246575342465
+#vega-like weights of the 41 quotes, used by the least squares parabola and quartic
+const AAPL_1M_WEIGHTS = [3.0, 5.0, 6.928203230275509, 5.291502622129181, 3.3166247903554, 4.898979485566356, 5.0, 3.7416573867739413, 12.68857754044952, 3.4641016151377544, 5.830951894845301, 7.483314773547883, 12.409673645990857, 5, 11.445523142259598, 6.244997998398398, 10.392304845413264, 5.291502622129181, 5.385164807134504, 2, 7.745966692414834, 6.48074069840786, 19.313207915827967, 1.4142135623730951, 11.445523142259598, 6.164414002968976, 10.04987562112089, 4.358898943540674, 5, 5.916079783099616, 10.908712114635714, 5.196152422706632, 31.796226191169293, 14.071247279470288, 6.6332495807108, 4.898979485566356, 3.1622776601683795, 5.477225575051661, 2.8284271247461903, 6.324555320336759, 1.7320508075688772]
 
 @figure "aapl_1m_parabola" smileFigure(aapl1m(), rows(readtable("aapl_160304_160212_am_prop_vol_parabola.txt"), :Method, "Strike", "Logmoneyness"), :Method, reflabel="Mid", ylims=(29, 50))
 @figure "aapl_1m_spline" smileFigure(aapl1m(), rows(readtable("aapl_160304_160212_am_prop_vol_cubic.txt"), :Method, "Parabola", "Spline3"), :Method, reflabel="Mid", ylims=(29, 50))
 @figure "aapl_2y_parabola" smileFigure(readtable("aapl_180119_160212_am_prop_vol.txt"), rows(readtable("aapl_180119_160212_am_prop_vol_parabola.txt"), :Method, "Strike", "Logmoneyness"), :Method, reflabel="Mid")
 
 @figure "aapl_1m_quartic_error" begin
-    #vega-like weights of the 41 quotes
-    weights = [3.0, 5.0, 6.928203230275509, 5.291502622129181, 3.3166247903554, 4.898979485566356, 5.0, 3.7416573867739413, 12.68857754044952, 3.4641016151377544, 5.830951894845301, 7.483314773547883, 12.409673645990857, 5, 11.445523142259598, 6.244997998398398, 10.392304845413264, 5.291502622129181, 5.385164807134504, 2, 7.745966692414834, 6.48074069840786, 19.313207915827967, 1.4142135623730951, 11.445523142259598, 6.164414002968976, 10.04987562112089, 4.358898943540674, 5, 5.916079783099616, 10.908712114635714, 5.196152422706632, 31.796226191169293, 14.071247279470288, 6.6332495807108, 4.898979485566356, 3.1622776601683795, 5.477225575051661, 2.8284271247461903, 6.324555320336759, 1.7320508075688772]
+    weights = AAPL_1M_WEIGHTS
     nweights = weights / sum(weights) * length(weights)
     df = rows(readtable("aapl_160304_160212_am_prop_vol_quartic.txt"), :Method, "Quartic", "Spline3", "RBF")
     df.WeightedError = similar(df.Error)
@@ -107,15 +110,91 @@ function extrapolationFigure(methods)
     df.Vol = sqrt.(df.w)
     smileFigure(nothing, df, :Method, order=collect(methods), legendtitle="Method", ylims=(20, 400), ylabel="Volatility in %", legendposition=:ct)
 end
-#legend on the right side, outside of the axis
+## BDK right wing (sec. Breaking BDK) on the AAPL 1m options cut at K_R = 115, nu = 1: least squares parabola in variance
+## (weights AAPL_1M_WEIGHTS) against the exact multiquadric with wing slopes through the trend filtered quotes (eqn:call_lp_trend).
+@compute "aapl_1m_extrapolation_bdk" begin
+    d = aapl1m(); F, T, KR, ν = AAPL_1M_FORWARD, AAPL_1M_TTE, 115.0, 1.0
+    K, v = Float64.(d.Strike), Float64.(d.Vol); y = log.(K ./ F)
+    X = hcat(ones(length(y)), y, y .^ 2); W = AAPL_1M_WEIGHTS
+    a = (W .* X) \ (W .* v .^ 2)
+    c, w = Collocation.weightedPrices(true, K, v, ones(length(K)), F, 1.0, T, vegaFloor=1e-8)
+    zt = projectTrendFilter(K, c, w, F, TREND_LAMBDA)
+    vt = [Black.impliedVolatility(true, x, F, k, T, 1.0) for (x, k) in zip(zt, K)]
+    @printf("trend filtering: %d quotes moved by more than 1 bp, largest move %.1f bp\n", count(abs.(vt .- v) .> 1e-4), 1e4 * maximum(abs, vt .- v))
+    rbf = exactMultiquadric(y, vt .^ 2, 2 .* localSpacing(y); slopes=wingSlopes(y, vt .^ 2, T))
+    out = DataFrame(Method=String[], Strike=Float64[], Vol=Float64[])
+    for (m, f) in (("Parabolic", x -> a[1] + a[2] * x + a[3] * x^2), ("RBF", rbf))
+        put(k) = Black.blackScholesFormula(false, k, F, max(f(log(k / F)), 0.0) * T, 1.0, 1.0)
+        h = 1e-4; call(k) = put(k) + F - k
+        CR, C1, C2 = call(KR), (call(KR + h) - call(KR - h)) / 2h, (call(KR + h) - 2call(KR) + call(KR - h)) / h^2
+        cR = C1 / CR * KR^3 + KR^2 * (KR^2 * (-C1^2 / CR^2 + C2 / CR) + ν) / 2; bR = -C1 / CR * KR^2 - ν * KR - 2cR / KR
+        @printf("%s: C_R %.4g, C'_R %.4g, C''_R %.4g, c_R %.4g, b_R %.4g, K* = %.1f\n", m, CR, C1, C2, cR, bR, -2cR / bR)
+        bdk = bdkPut(put, F, 1.0, KR, 1.0, ν, h=h)
+        for k in 70.0:2.5:310.0
+            push!(out, (m, k, 100sqrt(max(f(log(k / F)), 0.0))))
+            k >= KR && push!(out, (m * "-BDK", k, 100Black.impliedVolatility(false, bdk(k), F, k, T, 1.0)))
+        end
+    end
+    writetable("aapl_1m_extrapolation_bdk.csv", out)
+end
+#half-width panel, next to caspers_sabr_bdk
 @figure "aapl_1m_extrapolation_bdk" begin
-    methods = ("Parabolic", "Spline", "Parabolic-BDK", "Spline-BDK")
-    df = rows(readtable("aapl_1m_extrapolation.txt"), :Method, methods...)
-    fig = bookFigure(size=(600, 400))
+    methods = ("Parabolic", "RBF", "Parabolic-BDK", "RBF-BDK")
+    df = readcsv("aapl_1m_extrapolation_bdk.csv")
+    fig = bookFigure(size=(400, 330))
     ax = bookAxis(fig[1, 1], xlabel="Strike", ylabel="Volatility in %")
-    groupLines!(ax, df.Strike, sqrt.(df.w) .* 100, df.Method, order=collect(methods))
+    groupLines!(ax, df.Strike, df.Vol, df.Method, order=collect(methods))
     ylims!(ax, 20, 400)
-    Legend(fig[1, 2], ax, "Method", framevisible=false)
+    bookLegend!(ax, title="Method", position=:lt)
+    fig
+end
+
+## Counter-example of P. Caspers to the BDK extrapolation (sec. Breaking BDK): Hagan's 2002 lognormal SABR formula with
+## alpha = 15%, beta = 80%, rho = -48%, nu = 50%, F = 3%, T = 20, cut at 2.5% and 6% with mu = nu = 1. The density of the
+## extrapolated put prices is negative below 1.6%, as the one of the Hagan formula.
+
+"Hagan et al. (2002) lognormal SABR implied volatility"
+function haganSABRVol(f, K, T, α, β, ρ, ν)
+    lfk = log(f / K); fk = (f * K)^((1 - β) / 2)
+    z = ν / α * fk * lfk
+    zx = abs(z) < 1e-8 ? 1.0 : z / log((sqrt(1 - 2ρ * z + z^2) + z - ρ) / (1 - ρ))
+    den = fk * (1 + (1 - β)^2 / 24 * lfk^2 + (1 - β)^4 / 1920 * lfk^4)
+    return α / den * zx * (1 + ((1 - β)^2 / 24 * α^2 / fk^2 + ρ * β * ν * α / (4fk) + (2 - 3ρ^2) / 24 * ν^2) * T)
+end
+"BDK extrapolation of the undiscounted put prices `put` of forward f, below KL (exponent μ) and above KR (exponent ν), C² at the cut-offs"
+function bdkPut(put, f, KL, KR, μ, ν; h=1e-6)
+    d1(g, K) = (g(K + h) - g(K - h)) / 2h
+    d2(g, K) = (g(K + h) - 2g(K) + g(K - h)) / h^2
+    PL, P1, P2 = put(KL), d1(put, KL), d2(put, KL)
+    cL = (-P1^2 / PL^2 + P2 / PL + μ / KL^2) / 2; bL = P1 / PL - μ / KL - 2cL * KL; aL = log(PL) - μ * log(KL) - bL * KL - cL * KL^2
+    call(K) = put(K) + f - K
+    CR, C1, C2 = call(KR), d1(call, KR), d2(call, KR)
+    cR = C1 / CR * KR^3 + KR^2 * (KR^2 * (-C1^2 / CR^2 + C2 / CR) + ν) / 2
+    bR = -C1 / CR * KR^2 - ν * KR - 2cR / KR; aR = log(CR) + ν * log(KR) - bR / KR - cR / KR^2
+    return K -> K < KL ? K^μ * exp(aL + bL * K + cL * K^2) : K > KR ? K^(-ν) * exp(aR + bR / K + cR / K^2) - f + K : put(K)
+end
+@compute "caspers_sabr_bdk" begin
+    f, T, KL, KR = 0.03, 20.0, 0.025, 0.06
+    put(K) = Black.blackScholesFormula(false, K, f, haganSABRVol(f, K, T, 0.15, 0.8, -0.48, 0.5)^2 * T, 1.0, 1.0)
+    bdk = bdkPut(put, f, KL, KR, 1.0, 1.0)
+    density(g, K; h=1e-5) = (g(K + h) - 2g(K) + g(K - h)) / h^2
+    out = DataFrame(Method=String[], Strike=Float64[], Density=Float64[])
+    for K in range(0.002, 0.08, length=781), (m, g) in (("Hagan", put), ("Hagan-BDK", bdk))
+        push!(out, (m, K, density(g, K)))
+    end
+    writetable("caspers_sabr_bdk.csv", out)
+end
+@figure "caspers_sabr_bdk" begin
+    df = readcsv("caspers_sabr_bdk.csv")
+    fig = bookFigure(size=(400, 330))
+    ax = bookAxis(fig[1, 1], xlabel="Strike in %", ylabel="Probability density")
+    for (i, m) in enumerate(("Hagan", "Hagan-BDK"))
+        e = df[df.Method.==m, :]
+        lines!(ax, 100e.Strike, e.Density, color=PALETTE[i], linestyle=i == 1 ? :dash : :solid, label=m)
+    end
+    hlines!(ax, [0.0], color=:gray, linewidth=0.5)
+    vlines!(ax, [2.5, 6.0], color=:gray, linestyle=:dot, linewidth=0.8)
+    bookLegend!(ax, title="Method", position=:rb)
     fig
 end
 @figure "aapl_1m_extrapolation_rk" extrapolationFigure(("Parabolic", "Spline", "Parabolic-RK", "Spline-RK"))
@@ -179,9 +258,9 @@ end
 
 @figure "two_sabr_1_smile" begin
     df = readtable("two_sabr_1_smile.txt")
-    #labels as in the original figure (groups sorted alphabetically: High, Low)
+    #the group Low is α = 0.237, High is α = 0.850 (checked against Hagan's formula at the lowest strike)
     smileFigure(rows(df, :alpha, "Reference"), df[df.alpha.!="Reference", :], :alpha, y=:Volatility, reflabel="Market vols",
-        labels=Dict("High" => "α=0.237", "Low" => "α=0.850"), legendtitle="Parameters", size=(400, 380), ylabel="Volatility in %")
+        order=["Low", "High"], labels=Dict("Low" => "α=0.237", "High" => "α=0.850"), legendtitle="Parameters", size=(400, 380), ylabel="Volatility in %")
 end
 
 function spxw1wFigure(file)
@@ -192,19 +271,32 @@ end
 @figure "spxw170316_1w" spxw1wFigure("spxw170316_1w.txt")
 @figure "spxw170316_1w_fulls" spxw1wFigure("spxw170316_1w_fulls.txt")
 
+#xSSVI slice exact through the quotes of simple delta 25/50/75% (Equation eqn:delta_simple_clark, σ_atm = √(w(0)/T)), the total
+#variance interpolated by the parabola through the bracketing quotes and the closer outer one: every slice satisfies
+#θ + Ay + By²/(4w) = w, a linear system in (θ, A, B), then ψ = √(A²+B), ρ = A/ψ
+function xssviThreeQuotes(tte, forward, y, vols; deltas=(0.25, 0.5, 0.75))
+    yn, vn = deltaQuotes(tte, y, vols; deltas=collect(deltas))
+    wn = vn .^ 2 .* tte
+    θ, A, B = [ones(3) yn yn .^ 2 ./ (4wn)] \ wn
+    ψ = sqrt(A^2 + B)
+    return AQFED.TermStructure.XSSVISection(0.0, θ, A / ψ, ψ, tte, forward), yn
+end
+
 #XSSVI against SVI on AAPL, quotes as logmoneyness and total variance with weights
 function xssviFigure(tte, forward, y, v, sqrtw, sviParams)
     vols = sqrt.(v)
     svi = AQFED.TermStructure.SVISection(sviParams..., tte, forward)
     xssvi = AQFED.VolatilityModels.calibrateXSSVISection(tte, forward, y, vols, sqrtw .^ 2)
+    exact, yn = xssviThreeQuotes(tte, forward, y, vols)
     strikes = exp.(y) .* forward
     fine = range(strikes[1], stop=strikes[end], length=101)
     fig = bookFigure(size=(400, 380))
     ax = bookAxis(fig[1, 1], xlabel="Strike", ylabel="Volatility in %")
     referenceScatter!(ax, strikes, vols .* 100, label="Market")
-    for (label, s) in ("SVI" => svi, "XSSVI" => xssvi)
+    for (label, s) in ("SVI" => svi, "xSSVI" => xssvi, "xSSVI 3 quotes" => exact)
         lines!(ax, fine, sqrt.(AQFED.TermStructure.varianceByLogmoneyness.(s, log.(fine ./ forward))) .* 100, label=label)
     end
+    scatter!(ax, forward .* exp.(yn), sqrt.(AQFED.TermStructure.varianceByLogmoneyness.(exact, yn)) .* 100, marker=:diamond, markersize=9, color=:black, label="Δ 25/50/75%")
     bookLegend!(ax)
     return fig
 end
@@ -282,6 +374,54 @@ end
     fig
 end
 
+#four-quadrant view of the collocation: y -> p = F_Y(y) -> x = Φ⁻¹(p) -> y = g(x), closed by the identity y -> y
+@figure "collocation_mapping" begin
+    ref = readtable("black_xy_ref.txt")
+    bs = readtable("black_xy.txt")
+    cubic = readtable("black_xy_cubic.txt")
+    Φ(x) = Distributions.cdf(Distributions.Normal(), x)
+    ylo, yhi, xlo, xhi = 0.0, 250.0, -3.5, 3.5
+    fig = bookFigure(size=(760, 600))
+    axYP = bookAxis(fig[1, 1], xlabel="Strike y", ylabel="Probability p", title=L"p = F_Y(y)")
+    axXP = bookAxis(fig[1, 2], xlabel="Gaussian x", title=L"p = \Phi(x)")
+    axYY = bookAxis(fig[2, 1], xlabel="Strike y", ylabel="Strike y", title="identity")
+    axXY = bookAxis(fig[2, 2], xlabel="Gaussian x", title=L"y = g(x)")
+    guide(ax, a, b) = lines!(ax, a, b, color=:black, linestyle=:dot, linewidth=0.8)
+    for (xi, yi, pi) in zip(ref.x, ref.y, ref.p)
+        guide(axYP, [yi, yi, yhi], [0.0, pi, pi])
+        guide(axXP, [xlo, xi, xi], [pi, pi, ylo])
+        guide(axXY, [xi, xi, xlo], [yhi, yi, yi])
+        guide(axYY, [yhi, yi, yi], [yi, yi, yhi])
+    end
+    axXY.ylabel = ""
+    lines!(axYP, cubic.y, cubic.pb, color=PALETTE[1], label="Cubic collocation")
+    lines!(axYP, cubic.y, cubic.p, color=:black, linestyle=:dash, linewidth=1.5, label="Black-Scholes")
+    xs = range(xlo, xhi, length=201)
+    lines!(axXP, xs, Φ.(xs), color=:gray40)
+    lines!(axYY, [ylo, yhi], [ylo, yhi], color=:gray40)
+    lines!(axXY, cubic.x, cubic.yb, color=PALETTE[1], label="Cubic collocation")
+    lines!(axXY, bs.x, bs.y, color=:black, linestyle=:dash, linewidth=1.5, label="Black-Scholes")
+    for (ax, a, b) in ((axYP, ref.y, ref.p), (axXP, ref.x, ref.p), (axXY, ref.x, ref.y), (axYY, ref.y, ref.y))
+        scatter!(ax, a, b, marker=:cross, color=:black, markersize=9)
+    end
+    for ax in (axYP, axYY)
+        xlims!(ax, ylo, yhi)
+    end
+    for ax in (axXP, axXY)
+        xlims!(ax, xlo, xhi)
+    end
+    for ax in (axYP, axXP)
+        ylims!(ax, 0, 1)
+    end
+    for ax in (axYY, axXY)
+        ylims!(ax, ylo, yhi)
+    end
+    linkyaxes!(axYP, axXP)
+    linkyaxes!(axYY, axXY)
+    bookLegend!(axXY, position=:lt)
+    fig
+end
+
 quinticCollocation(a, x) = @. a[1] + a[2] * x + a[3] * x^2 + a[4] * x^3 + a[5] * x^4 + a[6] * x^5
 const OPTIMAL_QUINTIC = [2849.4246271474985, 59.39270440282361, -6.271793622794486, 3.6687255123195968, -1.3843300393219482, 0.7362716519921044]
 
@@ -350,6 +490,32 @@ function bimodalFigure(methods, y; size=(400, 300), ylabel, scale=1, ylims=nothi
 end
 @figure "density_bimodal_collo" bimodalFigure(("Cubic", "Kernel", "Nonic", "Quintic"), :Density, ylabel="Probability density", ylims=(0, 5))
 @figure "density_bimodal_collo_s" bimodalFigure(("Kernel", "Spline"), :Density, ylabel="Probability density", ylims=(0, 5))
+## exponential spline collocation (sec:exp_quad_spline_collo, settings of the text) on the 20 options of the bimodal
+## mixture (equal weights, Gaussian of standard deviation 0.1 centered at 0.8 and 1.2, T=1, F=1)
+@compute "bimodal_collo_es" begin
+    Φ(x) = Distributions.cdf(Distributions.Normal(), x)
+    φ(x) = Distributions.pdf(Distributions.Normal(), x)
+    bach(f, k) = (d = (f - k) / 0.1; (f - k) * Φ(d) + 0.1 * φ(d))
+    K = collect(range(0.5, 1.5, length=20))
+    V = [Black.impliedVolatility(true, 0.5 * (bach(0.8, k) + bach(1.2, k)), 1.0, k, 1.0, 1.0) for k in K]
+    surf, _, _ = VolatilityModels.calibrateLogSplineSurface([1.0], [1.0], [K], [V])
+    ks = range(0.5, 1.5, length=501)
+    out = DataFrame(Strike=collect(ks), Kernel=[0.5 * (φ((k - 0.8) / 0.1) + φ((k - 1.2) / 0.1)) / 0.1 for k in ks],
+        Spline=[Collocation.LogSplineModel.density(surf.slices[1], k) for k in ks])
+    e = [1e4 * (Black.impliedVolatility(k >= 1, VolatilityModels.priceEuropean(surf, k >= 1, k, 1), 1.0, k, 1.0, 1.0) - v) for (k, v) in zip(K, V)]
+    @printf("bimodal exponential spline RMSE %.2f bp\n", sqrt(sum(abs2, e) / length(e)))
+    writetable("bimodal_collo_es.csv", out)
+end
+@figure "density_bimodal_collo_es" begin
+    df = readcsv("bimodal_collo_es.csv")
+    fig = bookFigure(size=(400, 300))
+    ax = bookAxis(fig[1, 1], xlabel="Strike", ylabel="Probability density")
+    lines!(ax, df.Strike, df.Kernel, label="Kernel", color=BIMODAL_COLORS["Kernel"])
+    lines!(ax, df.Strike, df.Spline, label="Exponential spline", color=BIMODAL_COLORS["Spline"])
+    ylims!(ax, 0, 5)
+    bookLegend!(ax)
+    fig
+end
 @figure "vol_bimodal_collo" bimodalFigure(("Kernel", "Quintic", "Nonic"), :Vol, size=(800, 400), ylabel=VOL_LABEL, scale=100)
 
 ## Andreasen-Huge discrete local volatility (rows: expiries, columns: log-strikes)

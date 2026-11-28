@@ -6,6 +6,83 @@ import BSplines: BSplineBasis, Derivative
 import AQFED.Math
 import AQFED.Black: impliedVolatilityThiophene
 import SpecialFunctions: erfc
+import GoldfarbIdnaniSolver: solveQP
+import Clarabel
+import SparseArrays
+import ForwardDiff
+
+"the step s of min ½sᵀQs + gᵀs subject to Aᵀs ≥ b, by Goldfarb-Idnani or Clarabel"
+function qpStep(qp::Symbol, Q, g, A, b)
+    qp == :goldfarb && return solveQP(Q, -g, A, b)[1]
+    settings = Clarabel.Settings(verbose=false, tol_gap_abs=1e-12, tol_gap_rel=1e-12, tol_feas=1e-12, max_iter=200)
+    model = Clarabel.Solver()
+    #Clarabel: min ½sᵀPs + qᵀs subject to Gs + z = h, z ≥ 0, with G = -Aᵀ, h = -b
+    Clarabel.setup!(model, SparseArrays.sparse(triu(Symmetric(Q))), Vector(g), SparseArrays.sparse(-transpose(A)), -Vector(b),
+        [Clarabel.NonnegativeConeT(length(b))], settings)
+    result = Clarabel.solve!(model)
+    (result.status == Clarabel.SOLVED || result.status == Clarabel.ALMOST_SOLVED) || error("Clarabel: ", result.status)
+    result.x
+end
+
+"""
+    sqpLeastSquares(res!, nres, p0, lb, ub; con=nothing, jac! =nothing, maxIter=100, ftol=1e-14, qp=:goldfarb)
+
+Box-constrained nonlinear least squares min ‖r(p)‖², lb ≤ p ≤ ub, with optional nonlinear inequality constraints
+con(p) ≥ 0: each step is the quadratic program of the Gauss-Newton model with a Levenberg-Marquardt damping μ diag(JᵀJ),
+the bounds and the constraints linearized at p (solved by Goldfarb-Idnani, 12 or so variables). A step is accepted when it
+decreases the objective and keeps con ≥ -1e-12; otherwise μ is increased. The bounds hold exactly, without a change of
+variables; the iterates stay feasible. jac!(J, p): the Jacobian of the residuals at p, called after res!(r, p) at the same p
+(default: forward automatic differentiation). qp: the solver of the quadratic programs, :goldfarb (dense dual active set)
+or :clarabel (interior point).
+"""
+function sqpLeastSquares(res!, nres::Int, p0::AbstractVector{T}, lb::AbstractVector{T}, ub::AbstractVector{T};
+    con=nothing, jac! =nothing, maxIter::Int=100, ftol=1e-14, qp::Symbol=:goldfarb) where {T}
+    n = length(p0)
+    jacobian!(J, r, p) = jac! === nothing ? ForwardDiff.jacobian!(J, res!, r, p) : (res!(r, p); jac!(J, p))
+    p = clamp.(p0, lb, ub)
+    r = zeros(T, nres); J = zeros(T, nres, n)
+    jacobian!(J, r, p)
+    f = sum(abs2, r)
+    H = J' * J
+    μ = 1e-3
+    rt = zeros(T, nres)
+    for _ = 1:maxIter
+        g = J' * r
+        A = hcat(Matrix{T}(I, n, n), -Matrix{T}(I, n, n)); b = vcat(lb .- p, p .- ub)
+        if con !== nothing
+            gc = con(p); Jc = ForwardDiff.jacobian(con, p)
+            A = hcat(A, Jc'); b = vcat(b, -gc)
+        end
+        scale = max.(diag(H), 1e-12 * max(maximum(diag(H)), eps(T)))
+        accepted = false
+        local s
+        while μ < 1e12
+            s = try
+                qpStep(qp, H + μ * Diagonal(scale), g, A, b)
+            catch
+                nothing
+            end
+            if s !== nothing
+                pt = clamp.(p .+ s, lb, ub)
+                res!(rt, pt)
+                ft = sum(abs2, rt)
+                if isfinite(ft) && ft < f && (con === nothing || minimum(con(pt)) >= -1e-12)
+                    decrease = f - ft
+                    p = pt; f = ft
+                    jacobian!(J, r, p)
+                    H = J' * J
+                    μ = max(μ / 3, 1e-10)
+                    accepted = true
+                    (decrease <= ftol * max(f, eps(T)) || norm(s) <= 1e-12 * (1 + norm(p))) && return p
+                    break
+                end
+            end
+            μ *= 4
+        end
+        accepted || return p
+    end
+    return p
+end
 
 """
     BSplineAHSurface
@@ -93,7 +170,8 @@ end
 one implicit step of the discrete Fokker-Planck equation adjoint to the backward scheme in the spot (log-moneyness,
 non-uniform, absorbing boundaries): Aᵀ P = Pprev, with A = I - diag(a) (κ ⊙ D_yy - D_y), a = ½σ²dt. The factor
 κⱼ = D_y(eʸ)ⱼ / D_yy(eʸ)ⱼ (exact forward, Healy's book) makes A eʸ = eʸ; as A 1 = 1, the masses keep their sum (1) and
-their mean (the forward 1) exactly. A is an M-matrix when the log spacing is below 2: the masses stay positive.
+their mean (the forward 1) exactly. A is an M-matrix for any spacing (κⱼ ≥ h/2 on a uniform grid: the exponential fitting of Il'in; without κ, the log
+spacing must be below 2): the masses stay positive.
 """
 function ahAdjointStep(z::AbstractVector{T}, Pprev::AbstractVector, σ::AbstractVector{TS}, dt) where {T,TS}
     n = length(z)
@@ -162,7 +240,11 @@ function ahApplyC3!(coef, kc, D, cAtm)
     for k in eachindex(coef)
         k == kc || (s += coef[k] * D[k])
     end
-    coef[kc] = -s / (D[kc] + 1 / (2cAtm))
+    #coef_kc = Σ wⱼ coefⱼ with wⱼ = Dⱼ / (|D_kc| - 1/(2cAtm)) ≥ 0 and Σ wⱼ = |D_kc| / (|D_kc| - 1/(2cAtm)) ≥ 1, a positive
+    #coefficient at least the smallest of its neighbours, while 1/(2cAtm) < |D_kc|; ahFirstKnots keeps 1/(2cAtm) ≤ |D_kc|/4,
+    #but the scheme's own at-the-money price, used in the refinement, may be much smaller on a grid far too coarse: there the
+    #condition is relaxed to 1/(2cAtm) = |D_kc|/2 (Σ wⱼ = 2) instead of a negative or exploding coefficient
+    coef[kc] = -s / (D[kc] + min(1 / (2cAtm), -D[kc] / 2))
     return coef
 end
 
@@ -997,7 +1079,27 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             vPrev = vol(prices[i-1][iAtm], one(T), ttes[i-1])
             sqrt(max((atmVol(i)^2 * ttes[i] - vPrev^2 * ttes[i-1]) / dt, (2minVol)^2))
         end
-        minVols = scheme == :p1 ? max.(minVol, p1CoefficientFloor(B, dt / firstSubsteps^(i == 1 ? 1 : 0))) : fill(minVol, nb)
+        #SQP: the floor of the linear finite elements is imposed at the grid points themselves (constraints of the QP steps),
+        #only the coefficients that carry the flat wings beyond the knots are bounded below
+        sqp = startswith(optimizer, "SQP"); qpSolver = optimizer == "SQP-Clarabel" ? :clarabel : :goldfarb
+        p1Pointwise = sqp && scheme == :p1
+        minVols = scheme == :p1 && !p1Pointwise ? max.(minVol, p1CoefficientFloor(B, dt / firstSubsteps^(i == 1 ? 1 : 0))) : fill(minVol, nb)
+        if p1Pointwise
+            fz = p1Floor(dt / firstSubsteps^(i == 1 ? 1 : 0))
+            lo, hi = knotsList[i][1], knotsList[i][end]
+            minVols[1] = max(minVols[1], maximum(fz[j] for j in eachindex(z) if z[j] <= lo; init=zero(T)))
+            minVols[nb] = max(minVols[nb], maximum(fz[j] for j in eachindex(z) if z[j] >= hi; init=zero(T)))
+            p1Rows = [j for j in eachindex(z) if lo < z[j] < hi && fz[j] > 0]
+        end
+        if scheme == :p1 && i == 1 && c3 && !p1Pointwise
+            #the C3 coefficient is not free: ahApplyC3! sets it to w₋ coef[kc-1] + w₊ coef[kc+1] with w± ≥ 0, w₋ + w₊ ≥ 1, so
+            #it meets the floor of the forward when its two neighbours do; they vanish at the forward (double knot) and may
+            #cover no grid point on a coarse grid, where p1CoefficientFloor leaves them unbounded
+            fAtm = p1Floor(dt / firstSubsteps)[iAtm]
+            for k in (kc - 1, kc + 1)
+                1 <= k <= nb && (minVols[k] = max(minVols[k], fAtm))
+            end
+        end
         if tied #the outer coefficient copies its neighbour, which must then meet both floors
             minVols[2] = minVols[1] = max(minVols[1], minVols[2]); minVols[nb-1] = minVols[nb] = max(minVols[nb-1], minVols[nb])
         end
@@ -1030,8 +1132,12 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             end
         end
         maximum(minVols) < maxVol / 2 || throw(DomainError(maximum(minVols), "the positivity floor of the step exceeds maxVol / 2: refine the grid"))
-        transforms = [makeTransform(minVols[k], maxVol, optimizer) for k = 1:nb]
+        transforms = [makeTransform(minVols[k], maxVol, sqp ? "LM" : optimizer) for k = 1:nb]
         guess = [min(max(σ0, 2minVols[k]), maxVol / 2) for k = 1:nb]
+        if p1Pointwise #a flat start above the floor of every grid point (the C3 coefficient is then above it too)
+            fmax = isempty(p1Rows) ? zero(T) : maximum(fz[p1Rows])
+            guess = [min(max(g, 1.1fmax), maxVol / 2) for g in guess]
+        end
         p0 = [inv(transforms[k], guess[k]) for k in free]
         nPenS = penaltyStrike > 0 ? length(dIdx) : 0
         nPenT = penaltyTime > 0 && i > 1 ? length(xPen) : 0
@@ -1133,7 +1239,14 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             fvec
         end
         fvec = zeros(T, nres)
-        p = if startswith(optimizer, "GN")
+        p = if sqp
+            conP1 = p1Pointwise && !isempty(p1Rows) ? (pp -> begin
+                coef = coefficients(pp, eltype(pp))
+                i == 1 && c3 && solveStep(coef) #sets the C3 coefficient
+                (B[p1Rows, :] * coef) .- fz[p1Rows]
+            end) : nothing
+            sqpLeastSquares(obj!, nres, p0, T[minVols[k] for k in free], fill(T(maxVol), length(free)); con=conP1, qp=qpSolver)
+        elseif startswith(optimizer, "GN")
             pp = copy(p0)
             GaussNewton.optimize!(obj!, pp, fvec, autodiff=:single, iscale=1, abstol=length(fvec) * eps())
             pp
@@ -1441,7 +1554,7 @@ function varianceByLogmoneyness(s::BSplineAHSurface, y, t)
     s.scheme == :p1 && return p1TotalVariance(s, y, t).w / t
     x = exp(y)
     isCall = x >= 1
-    price = isCall ? max(priceNormalized(s, x, t), 1e-16) : max(putNormalized(s, x, t), 1e-64)
+    price = isCall ? max(priceNormalized(s, x, t), 1e-64) : max(putNormalized(s, x, t), 1e-64)
     vol = impliedVolatilityThiophene(isCall, price, one(x), x, t, one(x))
     return vol^2
 end

@@ -516,7 +516,8 @@ function calibrateDoubleHestonFromPrices(
     minimizer="DE",
     VVIX=0.0,
     weightVVIX=1.0,
-    strikesVIX=range(0.1, 0.5, length=50)) where {T}
+    strikesVIX=range(0.1, 0.5, length=50),
+    autodiff=:single) where {T} # :forwarddiff differentiates the price residuals with ForwardDiff
     # uPrices = zeros(T, length(ts),length(strikes))))
     # uWeights = zeros(T, length(ts),length(strikes))
     # for i  = eachindex(forwards)
@@ -532,7 +533,6 @@ function calibrateDoubleHestonFromPrices(
 
     function objectiveN(F, xr)
         x = expandX(reduction, DoubleHestonParams, xr)
-        @. x = max(lower, min(upper, x))
         hParams = DoubleHestonParams(
             HestonParams(x[1], x[2], x[3], x[4], x[5]),
             HestonParams(x[6], x[7], x[8], x[9], x[10]))
@@ -573,7 +573,7 @@ function calibrateDoubleHestonFromPrices(
     x01 = [volShort^2, 1.0, volLong^2, -0.5, 0.5] #v0::T, κ::T, θ::T, ρ::T, σ::T)
     x0 = [x01[1] / 2, x01[2] / 2, x01[3] / 2, x01[4], x01[5], x01[1] / 2, x01[2] * 2, x01[3] / 2, x01[4], x01[5]]
     rx0 = reduceX(reduction, DoubleHestonParams, x0)
-    lower1g = [0.1, 1e-2, 1e-2, -0.9, 1e-2]
+    lower1g = [1e-4, 1e-2, 1e-3, -0.9, 1e-2] #box of the global search, inside [lower, upper]
     upper1g = [4.0, 10.0, 4.0, 0.5, 2.0]
     lowerg = vcat(lower1g, lower1g)
     upperg = vcat(upper1g, upper1g)
@@ -593,11 +593,24 @@ function calibrateDoubleHestonFromPrices(
     end
     println("Result DE ", result, " ", GlobalOptimization.minimizer(optim))
     rx = GlobalOptimization.minimizer(optim) #calibrated params.
-    gnRmse = GaussNewton.optimize!(objectiveN, rx, out, autodiff=:single)
+    #Gauss-Newton on the logistic transform of the bounds [lower, upper] (instead of clamping the parameters, whose derivative vanishes outside)
+    transforms = map((low, high) -> LogisticTransformation(low, high), reduceX(reduction, DoubleHestonParams, lower), reduceX(reduction, DoubleHestonParams, upper))
+    toBox(xinv) = map((xi, transformi) -> transformi(xi), xinv, transforms)
+    objectiveC(F, xinv) = objectiveN(F, toBox(xinv))
+    rlow, rup = reduceX(reduction, DoubleHestonParams, lower), reduceX(reduction, DoubleHestonParams, upper)
+    rx = @. clamp(rx, rlow + 1e-6 * (rup - rlow), rup - 1e-6 * (rup - rlow)) #the global search may end on a common bound
+    rxinv = map((xi, transformi) -> inv(transformi, xi), rx, transforms)
+    gnRmse = if autodiff == :forwarddiff
+        dhJacobian!(J, xinv) = ForwardDiff.jacobian!(J, objectiveC, similar(out), xinv)
+        GaussNewton.optimize!(objectiveC, dhJacobian!, rxinv, out)
+    else
+        GaussNewton.optimize!(objectiveC, rxinv, out, autodiff=autodiff)
+    end
     println("Result GN ", gnRmse)
+    rx = toBox(rxinv)
     x = expandX(reduction, DoubleHestonParams, rx)
-    @. x = max(lower, min(upper, x))
-    rmse = norm(uWeights) * GlobalOptimization.minimum(optim) / sqrt(length(strikes) * length(ts)) #very close to truncated vol rmse.
+    objectiveN(out, rx)
+    rmse = norm(out) / sqrt(length(strikes) * length(ts)) #weighted price residuals at the Gauss-Newton solution
     params = DoubleHestonParams(
         HestonParams(x[1], x[2], x[3], x[4], x[5]),
         HestonParams(x[6], x[7], x[8], x[9], x[10]))
@@ -605,6 +618,21 @@ function calibrateDoubleHestonFromPrices(
 end
 
 
+
+#quotes kept in the calibration: |ln(K/F)| < truncationDev σ √t with the vol σ of the quote, or, when simpleDelta is given,
+#the simple delta of Clark Φ(ln(K/F)/(σ_atm √t)) in [simpleDelta, 1 - simpleDelta], σ_atm interpolated linearly in log-moneyness at the forward.
+function quoteIndicator(t, forward, strikes, vols, truncationDev, simpleDelta)
+    ys = log.(strikes ./ forward)
+    if simpleDelta === nothing
+        return @. truncationDev * vols * sqrt(t) > abs(ys)
+    end
+    p = sortperm(ys)
+    yp, vp = ys[p], vols[p]
+    j = clamp(searchsortedlast(yp, 0.0), 1, length(yp) - 1)
+    u = clamp(-yp[j] / (yp[j+1] - yp[j]), 0.0, 1.0)
+    σatm = (1 - u) * vp[j] + u * vp[j+1]
+    return @. abs(ys) <= -norminv(simpleDelta) * σatm * sqrt(t)
+end
 
 function convertVolsToPricesOTMWeights(
     t::T,
@@ -615,6 +643,7 @@ function convertVolsToPricesOTMWeights(
     vegaFloor=1e-2,
     isInverse=true,
     truncationDev=3.0,
+    simpleDelta=nothing,
 ) where {T}
     uPrices = zeros(size(vols))
     uVegas = zeros(size(vols))
@@ -635,8 +664,7 @@ function convertVolsToPricesOTMWeights(
             sumVega = sum(uVegas)
             @. uWeights = weights * uVegas / sumVega
         end
-        indicator = @. truncationDev * vols * sqrt(t) > abs(log(strikes/forward))
-        uWeights .*= indicator
+        uWeights .*= quoteIndicator(t, forward, strikes, vols, truncationDev, simpleDelta)
     
     return uPrices, isCall, uWeights
 end
@@ -650,6 +678,7 @@ function convertVolsToPricesOTMWeights(
     vegaFloor=1e-2,
     isInverse=true,
     truncationDev=3.0,
+    simpleDelta=nothing,
 ) where {T}
     uPrices = zeros(size(vols))
     uVegas = zeros(size(vols))
@@ -675,8 +704,7 @@ function convertVolsToPricesOTMWeights(
             sumVega = sum(uVegas[i, :])
             @. uWeights[i, :] = weights[i, :] * uVegas[i, :] / sumVega
         end
-        indicator = @. truncationDev * vols[i, :] * sqrt(ts[i]) > abs(log(mStrikes[i, :] / forwards[i]))
-        uWeights[i, :] .*= indicator
+        uWeights[i, :] .*= quoteIndicator(ts[i], forwards[i], mStrikes[i, :], vols[i, :], truncationDev, simpleDelta)
     end
     return uPrices, isCall, uWeights
 end
@@ -800,7 +828,7 @@ function calibrateHestonFromVolsDirect(
     minimizer="DE", deviations=4.0,
     lower=[1e-4, 1e-4, 1e-4, -0.99, 1e-2],
     upper=[4.0, 10.0, 4.0, 0.9, 4.0],
-    autodiff=:single, # :forward is ok for DNN1D
+    autodiff=:single, # :forwarddiff differentiates prices and uses dIV=dP/vega
 ) where {T}
     weights = filterWeights(uweights, ts, forwards, strikes, vols, deviations=3)
     function objectiveImmutableN(xr)
@@ -904,7 +932,53 @@ function calibrateHestonFromVolsDirect(
         F .= objectiveImmutableN(x)
     end
     rxinv = map((xi, transformi) -> inv(transformi, xi), rx, transforms)
-    gnRmse = if autodiff == :zygote
+    gnRmse = if autodiff == :forwarddiff
+        function modelPricesDirect(xinv)
+            x = map((xi, transformi) -> transformi(xi), xinv, transforms)
+            xr = expandX(reduction, HestonParams, x)
+            cf = DefaultCharFunc(HestonParams(xr[1], xr[2], xr[3], xr[4], xr[5]))
+            prices = similar(xinv, totalSize)
+            for (i, t) in enumerate(ts)
+                pricer = makeCharFuncPricer(pricerMethod(method), cf, t)
+                for (j, strike) in enumerate(strikes[i, :])
+                    row = i + (j-1)*length(ts)
+                    prices[row] = if !iszero(weights[i, j])
+                        isCall = strike > forwards[i]
+                        try
+                            CharFuncPricing.priceEuropean(pricer, isCall, strike / forwards[i], 1.0, t, 1.0)
+                        catch e
+                            e isa InterruptException && rethrow()
+                            zero(eltype(prices))
+                        end
+                    else
+                        zero(eltype(prices))
+                    end
+                end
+            end
+            prices
+        end
+        function objectiveDirectForwardDiffDer(Jac, xinv)
+            priceJac = ForwardDiff.jacobian(modelPricesDirect, xinv)
+            prices = modelPricesDirect(xinv)
+            for (i, t) in enumerate(ts), (j, strike) in enumerate(strikes[i, :])
+                row = i + (j-1)*length(ts)
+                if iszero(weights[i, j])
+                    Jac[row, :] .= 0.0
+                    continue
+                end
+                try
+                    isCall = strike > forwards[i]
+                    mVol = Black.impliedVolatility(isCall, prices[row], 1.0, strike / forwards[i], t, 1.0)
+                    vega = Black.blackScholesVega(strike / forwards[i], 1.0, mVol^2 * t, 1.0, 1.0, t)
+                    Jac[row, :] .= weights[i, j] .* (priceJac[row, :] ./ vega)
+                catch e
+                    e isa InterruptException && rethrow()
+                    Jac[row, :] .= 0.0
+                end
+            end
+        end
+        GaussNewton.optimize!(objectiveC, objectiveDirectForwardDiffDer, rxinv, out)
+    elseif autodiff == :zygote
         function objectiveCDer(Jac, xinv)
             Jac[:, :] .= Zygote.jacobian(xinv -> begin
                     x = map((xi, transformi) -> transformi(xi), xinv, transforms)
@@ -979,7 +1053,7 @@ function calibrateHestonFromVolsFixed(
     minimizer="DE", deviations=4.0,
     lower=[1e-4, 1e-4, 1e-4, -0.99, 1e-2],
     upper=[4.0, 10.0, 4.0, 0.9, 4.0],
-    autodiff=:single, trace=false, # :forward is ok for DNN1D
+    autodiff=:single, trace=false, # :forwarddiff differentiates prices and uses dIV=dP/vega
     initialGuess=HestonParams(0.0, 1.0, 0.0, -0.5, 0.5)
 ) where {T}
     #weights = filterWeights(uweights, ts, forwards, strikes, vols, deviations=3)
@@ -1052,7 +1126,52 @@ function calibrateHestonFromVolsFixed(
         F .= objectiveImmutableN(x)
     end
     rxinv = map((xi, transformi) -> inv(transformi, xi), rx, transforms)
-    gnRmse = if autodiff == :zygote
+    gnRmse = if autodiff == :forwarddiff
+        function modelPrices(xinv)
+            x = map((xi, transformi) -> transformi(xi), xinv, transforms)
+            xr = expandX(reduction, HestonParams, x)
+            cf = DefaultCharFunc(HestonParams(xr[1], xr[2], xr[3], xr[4], xr[5]))
+            prices = similar(xinv, totalSize)
+            for (i, t) in enumerate(ts)
+                pricer = makeCharFuncPricer(pricerMethod(method), cf, t)
+                for (j, strike) in enumerate(strikes[i, :])
+                    prices[i+(j-1)*length(ts)] = if !iszero(weights[i, j])
+                        isCall = strike > forwards[i]
+                        try
+                            CharFuncPricing.priceEuropean(pricer, isCall, strike / forwards[i], 1.0, t, 1.0)
+                        catch e
+                            e isa InterruptException && rethrow()
+                            zero(eltype(prices))
+                        end
+                    else
+                        zero(eltype(prices))
+                    end
+                end
+            end
+            prices
+        end
+        function objectiveForwardDiffDer(Jac, xinv)
+            priceJac = ForwardDiff.jacobian(modelPrices, xinv)
+            prices = modelPrices(xinv)
+            for (i, t) in enumerate(ts), (j, strike) in enumerate(strikes[i, :])
+                row = i + (j-1)*length(ts)
+                if iszero(weights[i, j])
+                    Jac[row, :] .= 0.0
+                    continue
+                end
+                try
+                    isCall = strike > forwards[i]
+                    mVol = Black.impliedVolatility(isCall, prices[row], 1.0, strike / forwards[i], t, 1.0)
+                    vega = Black.blackScholesVega(strike / forwards[i], 1.0, mVol^2 * t, 1.0, 1.0, t)
+                    Jac[row, :] .= weights[i, j] .* (priceJac[row, :] ./ vega)
+                catch e
+                    e isa InterruptException && rethrow()
+                    Jac[row, :] .= 0.0
+                end
+            end
+        end
+        GaussNewton.optimize!(objectiveC, objectiveForwardDiffDer, rxinv, out)
+    elseif autodiff == :zygote
         function objectiveCDer(Jac, xinv)
             Jac[:, :] .= Zygote.jacobian(xinv -> begin
                     x = map((xi, transformi) -> transformi(xi), xinv, transforms)
@@ -1444,4 +1563,44 @@ function lpp3z3(p::HestonParams, t, ekt)
     rho = p.ρ
     y = p.v0
     return (fastpow(delta, 3) * ekt * rho * ((-15 * (2 + kappa * t) + 3 * e4kt * (50 - 79 * kappa * t + 35 * fastpow(kappa, 2) * fastpow(t, 2) - 6 * fastpow(kappa, 3) * fastpow(t, 3) + 8 * fastpow(rho, 2) * (-18 + 15 * kappa * t - 6 * fastpow(kappa, 2) * fastpow(t, 2) + fastpow(kappa, 3) * fastpow(t, 3))) + ekt * (-3 * (20 + 86 * kappa * t + 29 * fastpow(kappa, 2) * fastpow(t, 2)) + fastpow(rho, 2) * (432 + 936 * kappa * t + 552 * fastpow(kappa, 2) * fastpow(t, 2) + 92 * fastpow(kappa, 3) * fastpow(t, 3))) + e2kt * (360 + 324 * kappa * t - 261 * fastpow(kappa, 2) * fastpow(t, 2) - 48 * fastpow(kappa, 3) * fastpow(t, 3) - 4 * fastpow(rho, 2) * (324 + 378 * kappa * t - 12 * fastpow(kappa, 2) * fastpow(t, 2) - 2 * fastpow(kappa, 3) * fastpow(t, 3) + 23 * fastpow(kappa, 4) * fastpow(t, 4))) + e3kt * (3 * (-140 + 62 * kappa * t + 81 * fastpow(kappa, 2) * fastpow(t, 2) - 38 * fastpow(kappa, 3) * fastpow(t, 3) + 8 * fastpow(kappa, 4) * fastpow(t, 4)) + 4 * fastpow(rho, 2) * (324 + 54 * kappa * t - 114 * fastpow(kappa, 2) * fastpow(t, 2) + 77 * fastpow(kappa, 3) * fastpow(t, 3) - 19 * fastpow(kappa, 4) * fastpow(t, 4) + 2 * fastpow(kappa, 5) * fastpow(t, 5)))) * fastpow(theta, 3) + (15 * (7 + 4 * kappa * t) + 3 * e4kt * (-79 + 70 * kappa * t - 18 * fastpow(kappa, 2) * fastpow(t, 2) + 24 * fastpow(rho, 2) * (5 - 4 * kappa * t + fastpow(kappa, 2) * fastpow(t, 2))) - 3 * ekt * (26 - 200 * kappa * t - 87 * fastpow(kappa, 2) * fastpow(t, 2) + 4 * fastpow(rho, 2) * (30 + 142 * kappa * t + 115 * fastpow(kappa, 2) * fastpow(t, 2) + 23 * fastpow(kappa, 3) * fastpow(t, 3))) + 2 * e2kt * (3 * (-66 - 195 * kappa * t + 63 * fastpow(kappa, 2) * fastpow(t, 2) + 16 * fastpow(kappa, 3) * fastpow(t, 3)) + 4 * fastpow(rho, 2) * (135 + 390 * kappa * t - 9 * fastpow(kappa, 2) * fastpow(t, 2) - 48 * fastpow(kappa, 3) * fastpow(t, 3) + 23 * fastpow(kappa, 4) * fastpow(t, 4))) + e3kt * (606 + 300 * kappa * t - 585 * fastpow(kappa, 2) * fastpow(t, 2) + 210 * fastpow(kappa, 3) * fastpow(t, 3) - 24 * fastpow(kappa, 4) * fastpow(t, 4) - 4 * fastpow(rho, 2) * (270 + 282 * kappa * t - 345 * fastpow(kappa, 2) * fastpow(t, 2) + 153 * fastpow(kappa, 3) * fastpow(t, 3) - 29 * fastpow(kappa, 4) * fastpow(t, 4) + 2 * fastpow(kappa, 5) * fastpow(t, 5)))) * fastpow(theta, 2) * y + (-93 - 75 * kappa * t + 3 * e4kt * (35 - 18 * kappa * t + 24 * fastpow(rho, 2) * (-2 + kappa * t)) + 3 * ekt * (58 - 123 * kappa * t - 86 * fastpow(kappa, 2) * fastpow(t, 2) + 4 * fastpow(rho, 2) * (12 + 80 * kappa * t + 92 * fastpow(kappa, 2) * fastpow(t, 2) + 23 * fastpow(kappa, 3) * fastpow(t, 3))) + e3kt * (-3 * (74 + 137 * kappa * t - 100 * fastpow(kappa, 2) * fastpow(t, 2) + 16 * fastpow(kappa, 3) * fastpow(t, 3)) - 16 * fastpow(rho, 2) * (-27 - 51 * kappa * t + 45 * fastpow(kappa, 2) * fastpow(t, 2) - 12 * fastpow(kappa, 3) * fastpow(t, 3) + fastpow(kappa, 4) * fastpow(t, 4))) + e2kt * (36 + 909 * kappa * t - 42 * fastpow(kappa, 2) * fastpow(t, 2) - 60 * fastpow(kappa, 3) * fastpow(t, 3) - 4 * fastpow(rho, 2) * (108 + 462 * kappa * t + 96 * fastpow(kappa, 2) * fastpow(t, 2) - 117 * fastpow(kappa, 3) * fastpow(t, 3) + 23 * fastpow(kappa, 4) * fastpow(t, 4)))) * theta * fastpow(y, 2) + 2 * (9 + 3 * e4kt * (-3 + 4 * fastpow(rho, 2)) + 15 * kappa * t + e2kt * (-3 * kappa * t * (33 + 10 * kappa * t) + fastpow(rho, 2) * (36 + 192 * kappa * t + 96 * fastpow(kappa, 2) * fastpow(t, 2) - 46 * fastpow(kappa, 3) * fastpow(t, 3))) + e3kt * (18 + 57 * kappa * t - 12 * fastpow(kappa, 2) * fastpow(t, 2) - 2 * fastpow(rho, 2) * (18 + 48 * kappa * t - 21 * fastpow(kappa, 2) * fastpow(t, 2) + 2 * fastpow(kappa, 3) * fastpow(t, 3))) + ekt * (3 * (-6 + 9 * kappa * t + 14 * fastpow(kappa, 2) * fastpow(t, 2)) - 2 * fastpow(rho, 2) * (6 + 48 * kappa * t + 69 * fastpow(kappa, 2) * fastpow(t, 2) + 23 * fastpow(kappa, 3) * fastpow(t, 3)))) * fastpow(y, 3))) / (96. * kappa * t * sqrt((-theta + kappa * t * theta + (theta - y) / ekt + y) / (kappa * t)) * fastpow((1 + ekt * (-1 + kappa * t)) * theta + (-1 + ekt) * y, 5))
+end
+
+#model prices on the grid of a volatility calibration (forward 1, calls above the forward), in the column-major order of the residuals;
+#zero where the weight is zero or the pricer fails. Differentiated with ForwardDiff for the Jacobian of the volatility residuals.
+function volGridPrices(method, cf, ts, forwards, strikes::AbstractMatrix, weights, ::Type{TX}) where {TX}
+    prices = zeros(TX, length(ts) * size(strikes, 2))
+    for (i, t) in enumerate(ts)
+        pricer = makeCharFuncPricer(pricerMethod(method), cf, t)
+        for j in axes(strikes, 2)
+            iszero(weights[i, j]) && continue
+            strike = strikes[i, j]
+            prices[i+(j-1)*length(ts)] = try
+                CharFuncPricing.priceEuropean(pricer, strike > forwards[i], strike / forwards[i], 1.0, t, 1.0)
+            catch e
+                e isa InterruptException && rethrow()
+                zero(TX)
+            end
+        end
+    end
+    return prices
+end
+
+#Jacobian of the residuals weights .* (σ(x) - σ*): the Jacobian of the prices divided by the Black vega at the model volatility
+function volResidualJacobian!(Jac, modelPrices, xinv, ts, forwards, strikes::AbstractMatrix, weights)
+    priceJac = ForwardDiff.jacobian(modelPrices, xinv)
+    prices = modelPrices(xinv)
+    for (i, t) in enumerate(ts), j in axes(strikes, 2)
+        row = i + (j - 1) * length(ts)
+        Jac[row, :] .= 0.0
+        iszero(weights[i, j]) && continue
+        try
+            k = strikes[i, j] / forwards[i]
+            mVol = Black.impliedVolatility(strikes[i, j] > forwards[i], prices[row], 1.0, k, t, 1.0)
+            vega = Black.blackScholesVega(k, 1.0, mVol^2 * t, 1.0, 1.0, t)
+            Jac[row, :] .= weights[i, j] .* (priceJac[row, :] ./ vega)
+        catch e
+            e isa InterruptException && rethrow()
+        end
+    end
+    return Jac
 end

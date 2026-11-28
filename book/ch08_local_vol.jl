@@ -377,22 +377,72 @@ end
 
 @figure "flat_ah_linear_400_lm" discreteLocalVolFigure("flat_ah_linear_400_lm.txt", size=(800, 400))
 
-function longStepFigure(file; logError, withHalf)
-    df = readtable(file)
-    d = df[df[!, "Time-step"].==0.25, :]
-    labels = string.(d.Method, " Δt=0.25")
-    x, y = d.Strike, logError ? abs.(d.Error) : d.Error
-    if withHalf
-        h = df[(df[!, "Time-step"].==0.5).&(df.Method.=="Long-step-calibrated"), :]
-        x, y, labels = vcat(x, h.Strike), vcat(y, logError ? abs.(h.Error) : h.Error), vcat(labels, fill("Long-step-calibrated Δt=0.5", nrow(h)))
+## Forward smile of the long-step (single-step BDF1) Markov chain, against Dupire local volatility and Heston.
+# The chain (AQFED.PDDE.calibrateLongStepChain) lives on a uniform grid in the forward with zero rates, calibrated exactly
+# to the vanilla prices at each date. A single step between T₁ and T₂ is the long-step chain, n calibrated sub-steps
+# converge to Dupire local volatility (n = 64 here). Forward-start prices are exact (no Monte-Carlo), the Heston reference
+# is AQFED.VolatilityModels.priceForwardStartHeston.
+using CharFuncPricing
+import AQFED.PDDE: calibrateLongStepChain, priceForwardStart
+import AQFED.VolatilityModels: priceForwardStartHeston
+
+const LS_FORWARD = 100.0
+const LS_STRIKES = collect(0.7:0.025:1.4)
+
+lsGridPrices(p::CharFuncPricing.HestonParams, K, t) = begin
+    pricer = CharFuncPricing.makeCosCharFuncPricer(CharFuncPricing.DefaultCharFunc(p), t, 8192, 16)
+    [k == 0 ? LS_FORWARD : k < LS_FORWARD ? CharFuncPricing.priceEuropean(pricer, false, k, LS_FORWARD, t, 1.0) + LS_FORWARD - k :
+     CharFuncPricing.priceEuropean(pricer, true, k, LS_FORWARD, t, 1.0) for k in K]
+end
+lsGridPrices(σ::Float64, K, t) = [k == 0 ? LS_FORWARD : AQFED.Black.blackScholesFormula(true, k, LS_FORWARD, σ^2 * t, 1.0, 1.0) for k in K]
+
+#forward-start prices of the chain with n calibrated steps between T₁ and T₁+τ (the chain starts at T₁ from its calibrated law)
+function lsForwardStart(model, T1, τ, n; kmax=6LS_FORWARD, M=1200)
+    K = collect(range(0.0, kmax, length=M + 1))
+    times = collect(range(T1, T1 + τ, length=n + 1))
+    chain = calibrateLongStepChain(K, times, reduce(hcat, [lsGridPrices(model, K, t) for t in times]))
+    return priceForwardStart(chain, 1, n + 1, LS_STRIKES)
+end
+
+lsImpliedVol(price, k, τ) = 100 * AQFED.Black.impliedVolatility(true, max(price, max(1 - k, 0) + 1e-14), 1.0, k, τ, 1.0)
+
+const LS_HESTON = CharFuncPricing.HestonParams(0.04, 1.5, 0.04, -0.7, 0.5)
+const LS_HESTON_LOWVOV = CharFuncPricing.HestonParams(0.04, 1.5, 0.04, -0.7, 0.25)
+
+@compute "longstep_forward_smile" begin
+    df = DataFrame(Case=String[], T1=Float64[], Method=String[], Strike=Float64[], Vol=Float64[])
+    τ = 0.5
+    function add!(case, model, T1, ns; heston=true)
+        for n in ns
+            v = lsImpliedVol.(lsForwardStart(model, T1, τ, n), LS_STRIKES, τ)
+            append!(df, DataFrame(Case=case, T1=T1, Method=n == 1 ? "Single step" : n == 64 ? "Local volatility" : "$n steps", Strike=LS_STRIKES, Vol=v))
+        end
+        heston && append!(df, DataFrame(Case=case, T1=T1, Method="Heston", Strike=LS_STRIKES, Vol=lsImpliedVol.(priceForwardStartHeston(model, T1, τ, LS_STRIKES), LS_STRIKES, τ)))
     end
-    fig = bookFigure(size=(400, 330))
-    ax = bookAxis(fig[1, 1], xlabel="Strike", ylabel="Error in % of spot", yscale=logError ? log10 : identity)
-    groupLines!(ax, x, y, labels)
-    Legend(fig[2, 1], ax, framevisible=false, tellheight=true)
+    add!("Flat", 0.2, 1.0, (1, 2, 4, 64), heston=false)
+    for T1 in (0.25, 1.0, 4.0)
+        add!("Heston", LS_HESTON, T1, (1, 2, 64))
+    end
+    add!("Heston low vol-of-vol", LS_HESTON_LOWVOV, 1.0, (1, 2, 64))
+    writetable("longstep_forward_smile.csv", df)
+end
+
+const LS_ORDER = ["Heston", "Single step", "2 steps", "4 steps", "Local volatility"]
+function longStepSmileFigure(case, T1s; size)
+    df = readcsv("longstep_forward_smile.csv")
+    fig = bookFigure(size=size)
+    axes = []
+    for (i, T1) in enumerate(T1s)
+        d = df[(df.Case.==case).&(df.T1.==T1), :]
+        ax = bookAxis(fig[1, i], xlabel="Forward strike k", ylabel=i == 1 ? "Implied volatility in %" : "",
+            title=length(T1s) > 1 ? "T₁ = $T1" : "")
+        groupLines!(ax, d.Strike, d.Vol, d.Method, order=filter(in(unique(d.Method)), LS_ORDER), linestyles=true)
+        length(T1s) > 1 && (ylims!(ax, 14, 30); ax.yticks = 15:5:30)
+        push!(axes, ax)
+    end
+    Legend(fig[2, 1:length(T1s)], axes[1], framevisible=false, tellheight=true, orientation=:horizontal, nbanks=length(T1s) > 1 ? 1 : 2)
     return fig
 end
-@figure "ah_flat_calibrated_longstep" longStepFigure("ah_flat_calibrated_longstep.txt", logError=true, withHalf=true)
-@figure "ah_flat_calibrated_longstep_vanilla" longStepFigure("ah_flat_calibrated_longstep_vanilla.txt", logError=true, withHalf=true)
-@figure "ah_zeliade_calibrated_longstep" longStepFigure("ah_zeliade_calibrated_longstep.txt", logError=false, withHalf=false)
-@figure "ah_zeliade_calibrated_longstep_vanilla" longStepFigure("ah_zeliade_calibrated_longstep_vanilla.txt", logError=false, withHalf=false)
+@figure "longstep_fwdsmile_flat" longStepSmileFigure("Flat", [1.0], size=(400, 330))
+@figure "longstep_fwdsmile_lowvov" longStepSmileFigure("Heston low vol-of-vol", [1.0], size=(400, 330))
+@figure "longstep_fwdsmile_heston" longStepSmileFigure("Heston", [0.25, 1.0, 4.0], size=(900, 420))

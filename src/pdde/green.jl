@@ -567,7 +567,7 @@ and the kink of the C3 condition would put a kink in the density of the later su
 """
 function calibrateGreenVols(ttes, ys, vols; size=12, knotExtension=0.1, minVol=0.01, maxVol=5.0, wingFloor=0.5, c3=true,
     nRefine=1, N=12, sub=1, n=12, τ=16.0, hmax=0.1, L=nothing, U=nothing, location="Uniform", tailLeft=10.0, tailRight=6.0,
-    massTol=1e-9, maxRefine=2, jacobian=:analytic, substeps=1, weights=nothing)
+    massTol=1e-9, maxRefine=2, jacobian=:analytic, substeps=1, weights=nothing, optimizer="LM-ALG")
     jacobian == :ad && substeps > 1 && throw(ArgumentError("jacobian=:ad needs substeps=1"))
     c3 = c3 && substeps == 1
     K = substeps
@@ -611,7 +611,8 @@ function calibrateGreenVols(ttes, ys, vols; size=12, knotExtension=0.1, minVol=0
                 end
             end
         end
-        transforms = [PD.makeTransform(minVols[k], maxVol, "LM-ALG") for k = 1:nb]
+        sqp = startswith(optimizer, "SQP") #exact bounds (sqpLeastSquares) instead of the change of variables
+        transforms = [PD.makeTransform(minVols[k], maxVol, sqp ? "LM" : "LM-ALG") for k = 1:nb]
         guess = [min(max(σ0, 2minVols[k]), maxVol / 2) for k = 1:nb]
         p0 = [AQFED.Math.inv(transforms[k], guess[k]) for k in free]
         #segments of the step: the knots so far, resolved for the rate of the previous density and of this step at its floors
@@ -735,9 +736,14 @@ function calibrateGreenVols(ttes, ys, vols; size=12, knotExtension=0.1, minVol=0
             end
             od = LsqFit.OnceDifferentiable(obj!, jac!, p0, copy(fvec), zeros(length(fvec), length(p0)); inplace=true)
         end
-        res = LsqFit.levenberg_marquardt(od, p0)
-        p = res.minimizer
-        GREEN_STATS[] !== nothing && push!(GREEN_STATS[], (i, res.iterations, od.f_calls[1], od.df_calls[1]))
+        p = if sqp
+            jacobian == :ad && throw(ArgumentError("optimizer=\"SQP\" needs jacobian=:analytic"))
+            PD.sqpLeastSquares(obj!, length(fvec), p0, minVols[free], fill(maxVol, length(free)); jac! =jac!, qp=optimizer == "SQP-Clarabel" ? :clarabel : :goldfarb)
+        else
+            res = LsqFit.levenberg_marquardt(od, p0)
+            GREEN_STATS[] !== nothing && push!(GREEN_STATS[], (i, res.iterations, od.f_calls[1], od.df_calls[1]))
+            res.minimizer
+        end
         coef = coefficients(p)
         st = build(coef)
         coef = st.coeffs
