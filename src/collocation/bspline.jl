@@ -391,9 +391,8 @@ function fitBSplineBachelier(strikes, prices, weights, τ, forward, discountDf; 
     # yi = sigma xi + F = sigma(x-xi)+F-sigmax
     a = @. (forward + σ*x)
     b = @. (σ * ones(Float64, n))
-    c = zeros(Float64, (n,N-1))
-    pp = FastPP{N,Float64,Float64}(a, b, c, x)
-    # pp = FastPP(N,a, b, c, x)
+    c = zeros(Float64, (n - 1, N - 1))
+    pp = PP(N, a, b, c, x)
     #println(pp)
     isoc = BSplineCollocation(pp, forward)
     adjustForward(isoc)

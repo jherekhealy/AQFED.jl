@@ -1,5 +1,8 @@
 using BSplines
-import PPInterpolation:bspp,PP,FIRST_DERIVATIVE,evaluateDerivative,C2,makeCubicPP
+import PPInterpolation
+import PPInterpolation:PP,FIRST_DERIVATIVE,evaluateDerivative,C2,makeCubicPP
+#since PPInterpolation 0.8, the B-spline to piecewise polynomial conversion lives in its BSplines extension
+bspp(args...) = Base.get_extension(PPInterpolation, :PPInterpolationBSplinesExt).bspp(args...)
 
 const FastPP{N,T,TX} = PP{N,T,TX,Vector{T},Matrix{T},Vector{TX}}  
 const CubicPP{T,TX} = PP{3,T,TX,Vector{T},Matrix{T},Vector{TX}} 

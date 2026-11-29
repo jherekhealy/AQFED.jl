@@ -390,7 +390,7 @@ hestonToDH(x) = [x[1] / 2, 3x[2], x[3] / 2, 1.5x[4], x[5], x[1] / 2, x[2] / 3, x
     xhk = hestonMomentScanGuess(nodes)
     rows = NamedTuple[]
     #compilation, not part of the timings
-    warm(f) = (f(); @elapsed(f()))
+    warm(f) = (f(); minimum(@elapsed(f()) for _ in 1:5)) #the minimum over 5 runs, robust to the load of the machine
     modelLM(SZ_MODEL, list, hestonToSZ(xhk); maxIterations=2)
     modelLM(BATES_MODEL, list, [xhk; GUESS_JUMPS]; maxIterations=2)
     modelLM(DH_MODEL, list, hestonToDH(xhk); maxIterations=2)

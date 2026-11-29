@@ -52,7 +52,7 @@ for name in ("A", "B", "C", "D")
         ax = bookAxis(fig[1, 1], xlabel="Strike", ylabel="Probability density")
         d = df[df.Model.=="Set$name-Lognormal", :]
         lines!(ax, d.Strike, d.Density, label="Lognormal", color=:black, linestyle=:dot)
-        for (i, loc) in enumerate(["Strikes", "Mid-X", "Mid-XX", "Mid-Strikes", "Uniform"])
+        for (i, loc) in enumerate(["Strikes", "Mid-XX", "Mid-Strikes", "Uniform"]) #Mid-X (computed) dropped from the book
             d = df[df.Model.=="Set$name-$loc", :]
             lines!(ax, d.Strike, d.Density, label=loc, color=PALETTE[i])
         end
