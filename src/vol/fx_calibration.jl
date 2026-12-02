@@ -170,7 +170,7 @@ function calibrateSmile(::Type{BSplineCollocationSmile}, axisTransforms::Vector{
 end
 (spl::BSplineCollocationSmile)(strike) = impliedVolatility(
     strike > spl.forward,
-    priceEuropeanCollocation(spl.collocation, strike > spl.forward, strike, spl.forward, 1.0),
+    max(priceEuropeanCollocation(spl.collocation, strike > spl.forward, strike, spl.forward, 1.0), 0.0), # rounding can give a tiny negative price, which the IV solver rejects
     spl.forward,
     strike,
     spl.tte,

@@ -326,7 +326,7 @@ function simulateDVSS2X(
             skipTo!(rng, d + 3ndimsh, start, length(u4))
             next!(rng, d + 3ndimsh, u4)
         else
-            d = 4 * dim - 1
+            d = 4 * (dim - 1) + 1
             skipTo!(rng, d, start, length(xsi1))
             nextn!(rng, d, xsi1)
             skipTo!(rng, d + 1, start, length(xsi2))
@@ -858,7 +858,7 @@ function simulateFullTruncation(
         if withBB
             transformByDim!(bb, rng, start, dim, u, cache)
         else
-            d = 2 * dim - 1
+            d = 4 * (dim - 1) + 1
             skipTo!(rng, d, start, length(u1))
             nextn!(rng, d, u1)
             skipTo!(rng, d + 1, start, length(u2))
@@ -2547,13 +2547,20 @@ function _make_bb(method::PathGenerator, common::CommonSimData, withBB::Bool, ca
 end
 
 #evolves all the paths of the state over the whole grid, recording the observations.
-function _evolve_scheme!(st, rng, start::Int, method::PathGenerator, model, common::CommonSimData, precalc, withBB::Bool, cacheSize::Int)
+function _evolve_scheme!(st, rng, start::Int, method::PathGenerator, model, common::CommonSimData, precalc, withBB::Bool, cacheSize::Int;
+    obsVar::Union{Nothing,AbstractMatrix}=nothing)
     bb, cache = _make_bb(method, common, withBB, cacheSize)
     nextObs = 1
+    nextVar = 1
     for dim in 1:common.nSteps
         load_step_variates!(st, method, rng, start, dim, common, withBB, bb, cache)
         step!(st, method, model, common, precalc, dim)
         nextObs = _record_observation_vectorized!(st.obsPath, nextObs, common.obsIdx, dim, st.logpathValues)
+        # the variance at the observation dates, when asked for (plain copy of st.v, no exponential)
+        if obsVar !== nothing && nextVar <= length(common.obsIdx) && dim == common.obsIdx[nextVar]
+            @views obsVar[:, nextVar] .= st.v
+            nextVar += 1
+        end
     end
     return nothing
 end

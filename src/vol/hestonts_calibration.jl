@@ -215,7 +215,7 @@ function calibrateHestonHaganFromPricesParam(
         norm(out) / norm(uWeights)
     end
     #int_0^T lev^2 du = swapCurve(T)*T
-    lev0 = sqrt.(computeForwardVariance(swapCurve, θknots))
+    lev0 = sqrt.(max.(computeForwardVariance(swapCurve, θknots), lower[1]^2)) #a decreasing swap curve has a negative forward variance
     x0 = vcat(lev0, ones(T, length(ρknots)) .* (-0.5), ones(T, length(σknots)) .* (0.5))
     if isDebug
         println("init guess ", x0)
@@ -395,6 +395,7 @@ function calibrateHestonHaganFromPrices(
     for i = 2:length(lev0)
         lev0[i] = sqrt((max(1e-4, swapCurve(ts[i]) * ts[i] - swapCurve(ts[i-1]) * ts[i-1])) / (ts[i] - ts[i-1]))
     end
+    @. lev0 = clamp(lev0, lower[1] + 1e-6 * (upper[1] - lower[1]), upper[1] - 1e-6 * (upper[1] - lower[1])) #the logistic transform is undefined on the bounds
 
 
     for (i, t) ∈ enumerate(ts)

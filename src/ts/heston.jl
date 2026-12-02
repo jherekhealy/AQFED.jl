@@ -105,10 +105,19 @@ feller_margin(p::HestonParams) = 2 * p.κ * p.θ - p.σ^2
 feller_ratio(p::HestonParams) = 2 * p.κ * p.θ / p.σ^2
 feller_satisfied(p::HestonParams) = feller_margin(p) >= 0
 
+# Double Heston with curves: driftCurve gives the forward (spot / discountFactor(driftCurve, t)), discountCurve the
+# discount factors. The flat constructor takes rate r and dividend yield q.
 struct DoubleHestonModel{T}
     params::DoubleHestonParams{T}
-    r::T
-    q::T
+    driftCurve::Curve
+    discountCurve::Curve
 end
+
+DoubleHestonModel(params::DoubleHestonParams{T}, r::Real, q::Real) where {T} =
+    DoubleHestonModel{T}(params, ConstantRateCurve(r - q), ConstantRateCurve(r))
+
+discountFactor(model::DoubleHestonModel, t) = discountFactor(model.discountCurve, t)
+logForward(model::DoubleHestonModel, lnspot, t) = lnspot - log(discountFactor(model.driftCurve, t))
+forward(model::DoubleHestonModel, spot, t) = spot / discountFactor(model.driftCurve, t)
 
 
