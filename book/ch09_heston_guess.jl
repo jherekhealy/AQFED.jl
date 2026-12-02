@@ -20,13 +20,33 @@ function guessInterpVol(ks, vols, k)
     return (1 - u) * vols[j] + u * vols[j+1]
 end
 
+"least-squares multiquadric of 3 centres spread over the quotes (fewer with few quotes), plus a linear term, h their spacing"
+function guessMQ3(ks, ws)
+    nc = clamp(length(ks) - 4, 1, 3)
+    cs = nc == 1 ? [(ks[1] + ks[end]) / 2] : collect(range(ks[1], ks[end], length=nc))
+    h = nc > 1 ? cs[2] - cs[1] : ks[end] - ks[1]
+    basis(x) = vcat(1.0, x, [sqrt((x - c)^2 + h^2) for c in cs])
+    coef = reduce(vcat, [basis(x)' for x in ks]) \ ws
+    return x -> sum(basis(x) .* coef)
+end
+
 """the quotes of expiry T at the simple deltas of Clark, k = σ_atm √T Φ⁻¹(Δ), never extrapolated: on a side where the
 outermost one falls beyond the quoted strikes, the nodes of that side are scaled such that it sits on the last quote.
-The total variance is interpolated by the parabola through the bracketing quotes and the closer outer one (as the xSSVI
-anchor), and σ_atm = √(w(0)/T). Returns (ks, vols)."""
-function deltaQuotes(T, ks, vols; deltas=GUESS_DELTAS)
+smooth (market quotes): the total variance of the liquid quotes (simple delta in [Δmin, 1-Δmin], at least 4 quotes) is fitted by
+a least-squares multiquadric of 3 centres, which filters the noise of the quotes, and the nodes are read on it, within the liquid
+quotes. Otherwise, the total variance is interpolated by the parabola through the bracketing quotes and the closer outer one
+(as the xSSVI anchor). σ_atm = √(w(0)/T). Returns (ks, vols)."""
+function deltaQuotes(T, ks, vols; deltas=GUESS_DELTAS, smooth=true, Δmin=0.1)
     ws = vols .^ 2 .* T
-    vol(k) = sqrt(VolatilityModels.interpolateTotalVariance(ks, ws, k) / T)
+    w = k -> VolatilityModels.interpolateTotalVariance(ks, ws, k)
+    if smooth
+        sel = abs.(ks) .<= quantile(Normal(), 1 - Δmin) * guessInterpVol(ks, vols, 0.0) * sqrt(T)
+        if count(sel) >= 4
+            ks = ks[sel]
+            w = guessMQ3(ks, ws[sel])
+        end
+    end
+    vol(k) = sqrt(max(w(k), 1e-12) / T)
     σa = vol(0.0)
     kn = [σa * sqrt(T) * quantile(Normal(), Δ) for Δ in deltas]
     fl = minimum(kn) < ks[1] ? ks[1] / minimum(kn) : 1.0
@@ -34,7 +54,7 @@ function deltaQuotes(T, ks, vols; deltas=GUESS_DELTAS)
     kn = [k < 0 ? fl * k : fr * k for k in kn]
     return kn, [vol(k) for k in kn]
 end
-deltaNodes(ttes, ks, vols; deltas=GUESS_DELTAS) = [(ttes[i], deltaQuotes(ttes[i], ks[i], vols[i]; deltas=deltas)...) for i in eachindex(ttes)]
+deltaNodes(ttes, ks, vols; deltas=GUESS_DELTAS, smooth=true) = [(ttes[i], deltaQuotes(ttes[i], ks[i], vols[i]; deltas=deltas, smooth=smooth)...) for i in eachindex(ttes)]
 
 """xSSVI invariants θ = w(0), A = w'(0), B = 2θw''(0) of the slice through three points (k, w): every slice satisfies
 θ + kA + k²B/(4w) = w, a linear system in (θ, A, B). The slice exists if θ > 0 and B > 0."""
@@ -43,7 +63,15 @@ function ssviThroughThree(ks, ws)
     θ, A, B = M \ collect(ws)
     return (θ=θ, A=A, B=B)
 end
-nodeInvariants(nodes) = [ssviThroughThree(kn, v .^ 2 .* T) for (T, kn, v) in nodes]
+"""the slices through the nodes of each expiry. cap (market quotes): the right-wing slope of each slice is capped at cap times the
+upper quartile of the right-wing slopes of the surface, keeping θ and A: the noise of the quotes spoils the wings of a few long
+expiries, and their moments with them (no cap: nothing)."""
+function nodeInvariants(nodes; cap=1.5)
+    inv = [ssviThroughThree(kn, v .^ 2 .* T) for (T, kn, v) in nodes]
+    cap === nothing && return inv
+    smax = cap * quantile([ssviWingSlopes(iv)[2] for iv in inv], 0.75)
+    return [ssviCapRightSlope(iv, smax) for iv in inv]
+end
 
 "total variance of the xSSVI slice of invariants iv"
 function ssviTotalVariance(iv, k)
@@ -79,7 +107,9 @@ const MOMENT_GL = let n = 32
     ((E.values .+ 1) ./ 2, E.vectors[1, :] .^ 2)
 end
 "slopes of the total variance of the slice in the left and right wings, (A ∓ ψ)/2"
-ssviWingSlopes(iv) = (ψ = sqrt(iv.A^2 + iv.B); ((iv.A - ψ) / 2, (iv.A + ψ) / 2))
+ssviWingSlopes(iv) = (ψ = sqrt(max(iv.A^2 + iv.B, 1.0001iv.A^2 + 1e-8)); ((iv.A - ψ) / 2, (iv.A + ψ) / 2)) #ψ floored as in ssviTotalVariance when B ≤ 0
+"the slice with the right-wing slope (A + ψ)/2 capped at smax, keeping θ and A: ψ = 2smax - A, B = ψ² - A²"
+ssviCapRightSlope(iv, smax) = ssviWingSlopes(iv)[2] <= smax ? iv : (θ=iv.θ, A=iv.A, B=(2smax - iv.A)^2 - iv.A^2)
 """E[(S/F)ⁿ] = 1 + n(n-1)∫K^{n-2} OTM(K) dK of the slice for n = 2, 3, 4, one Gauss-Legendre panel of 32 points in k on each side
 of the forward, up to |k| = max(12√θ, d²|s|) with s the slope of the wing: there |k|/√w(k) ≈ d = 8. One price per node."""
 function ssviMoments(iv; d=8.0)
@@ -148,9 +178,9 @@ const GUESS_KAPPAS = exp.(range(log(0.25), log(16.0), length=13))
 "RMSE in volatility of the model on the delta quotes (NaN when a price is out of bounds)"
 nodeMisfit(build, x, nodes) = sqrt(mean(abs2, reduce(vcat, [exactNodeVols(build(x), T, kn) .- v for (T, kn, v) in nodes])))
 "xSSVI moments with κ = x[2] scanned on `κs`, the other `free` parameters fit to the moments, the best on the delta quotes"
-function ssviMomentScan(build, lo, hi, nodes, x0; free=[1, 3, 4, 5], κs=GUESS_KAPPAS)
-    ts, inv = [n[1] for n in nodes], nodeInvariants(nodes)
-    targets = ssviMomentTargets(inv)
+function ssviMomentScan(build, lo, hi, nodes, x0; free=[1, 3, 4, 5], κs=GUESS_KAPPAS, targets=nothing, inv=nodeInvariants(nodes))
+    ts = [n[1] for n in nodes]
+    targets === nothing && (targets = ssviMomentTargets(inv))
     best = (Inf, clamp.(x0, lo, hi))
     for κ in κs
         z = float.(copy(x0))
@@ -166,7 +196,7 @@ function ssviMomentScan(build, lo, hi, nodes, x0; free=[1, 3, 4, 5], κs=GUESS_K
     end
     return best[2]
 end
-hestonMomentScanGuess(nodes) = ssviMomentScan(HESTON_BUILD, GUESS_LOW, GUESS_HIGH, nodes, HESTON_START)
+hestonMomentScanGuess(nodes; kwargs...) = ssviMomentScan(HESTON_BUILD, GUESS_LOW, GUESS_HIGH, nodes, HESTON_START; kwargs...)
 
 const GUESS_JUMPS = [0.6, -0.05, 0.07] #λ, mean jump k̄, jump volatility δ (Bakshi et al. 1997, equity index)
 const GUESS_JUMPS_BATES = [15.0, -0.001, 0.019] #Bates (1996), Deutsche mark options
@@ -402,14 +432,15 @@ hestonToDH(x) = [x[1] / 2, 3x[2], x[3] / 2, 1.5x[4], x[5], x[1] / 2, x[2] / 3, x
     ref = [0.26, 0.95, 0.21, 0.25, -0.38]
     pricer(T) = GUESS_PRICER(SZ_MODEL.build(ref), T)
     vsRef = [[guessVolFromPrice(CharFuncPricing.priceEuropean(pricer(T), k >= 0, exp(k), 1.0, T, 1.0), k, T) for k in ks[i]] for (i, T) in enumerate(tt)]
-    nodesRef = deltaNodes(tt, ks, vsRef)
-    invRef = nodeInvariants(nodesRef)
+    #model prices, without noise: the slices exact through the delta quotes
+    nodesRef = deltaNodes(tt, ks, vsRef; smooth=false)
+    invRef = nodeInvariants(nodesRef; cap=nothing)
     push!(rows, (Model="Schobel-Zhu reference", Method="Reference", RMSE=0.0, TimeSeconds=0.0, Iterations=0, x=join(ref, " ")))
     xs = szSmallTimeGuess(tt, ks, vsRef; x0=0.2)
     push!(rows, (Model="Schobel-Zhu reference", Method="Small-time", RMSE=NaN, TimeSeconds=0.0, Iterations=0, x=join(round.(xs, sigdigits=5), " ")))
     xr = ssviMomentFit(SZ_MODEL.build, SZ_MODEL.lo, SZ_MODEL.hi, tt, invRef, hestonToSZ(hestonMomentGuess(tt, invRef)))
     push!(rows, (Model="Schobel-Zhu reference", Method="xSSVI moments", RMSE=NaN, TimeSeconds=0.0, Iterations=0, x=join(round.(xr, sigdigits=5), " ")))
-    xr = szScan(nodesRef, hestonMomentScanGuess(nodesRef))
+    xr = ssviMomentScan(SZ_MODEL.build, SZ_MODEL.lo, SZ_MODEL.hi, nodesRef, hestonToSZ(hestonMomentScanGuess(nodesRef; inv=invRef)); inv=invRef)
     push!(rows, (Model="Schobel-Zhu reference", Method="xSSVI moments + κ scan", RMSE=NaN, TimeSeconds=0.0, Iterations=0, x=join(round.(xr, sigdigits=5), " ")))
     for (method, guess) in ("Small-time" => () -> szSmallTimeGuess(tt, ks, vs; x0=0.2),
         "xSSVI moments" => () -> ssviMomentFit(SZ_MODEL.build, SZ_MODEL.lo, SZ_MODEL.hi, ts, inv, clamp.(hestonToSZ(xhm), SZ_MODEL.lo, SZ_MODEL.hi)),
