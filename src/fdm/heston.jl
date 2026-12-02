@@ -38,15 +38,46 @@ currentValue(p::VanillaAmericanFDM2DPayoff) = p.value
 lastEvaluationTime(p::VanillaAmericanFDM2DPayoff) = p.maturity
 lowerBound(p::VanillaAmericanFDM2DPayoff, index, F) = copy(F)
 
+# The intrinsic value is written at maturity only. The early exercise constraint is enforced in the time steps as a
+# lower bound (lowerBound, taken at maturity). Writing the intrinsic value at later dates would overwrite the solution.
 function evaluateFDM2DPayoff(p::VanillaAmericanFDM2DPayoff, t, axis1, axis2)
+	if t == p.maturity
 		for (iStrike, strike) ∈ enumerate(p.strikes)
 			sign = ifelse(p.isCall[iStrike], 1, -1)
 			for i ∈ eachindex(axis1)
 				p.value[iStrike][i, :] .= max(sign * (axis1[i] - strike), 0.0)
 			end
-		end	
+		end
+	end
 end
 
+
+# Bermudan: the early exercise constraint applies only at the dates exTimes, on the solver's time grid. Between the
+# dates the value follows the Heston PDE. The lower bound is the intrinsic value at maturity, as for American.
+mutable struct BermudanFDM2DPayoff
+	maturity::Float64
+	exTimes::Vector{Float64}
+	strikes::Vector{Float64}
+	isCall::Vector{Bool}
+	value::Vector{Matrix{Float64}}
+end
+
+currentValue(p::BermudanFDM2DPayoff) = p.value
+lastEvaluationTime(p::BermudanFDM2DPayoff) = p.maturity
+lowerBound(p::BermudanFDM2DPayoff, index, F) = copy(F)
+exerciseNow(::Any, t, dt) = true
+exerciseNow(p::BermudanFDM2DPayoff, t, dt) = any(e -> abs(t - e) < dt / 2, p.exTimes)
+
+function evaluateFDM2DPayoff(p::BermudanFDM2DPayoff, t, axis1, axis2)
+	if t == p.maturity
+		for (iStrike, strike) ∈ enumerate(p.strikes)
+			sign = ifelse(p.isCall[iStrike], 1, -1)
+			for i ∈ eachindex(axis1)
+				p.value[iStrike][i, :] .= max(sign * (axis1[i] - strike), 0.0)
+			end
+		end
+	end
+end
 
 function computeLowerBoundary(payoff, Smin::Real, r::Real, q::Real, ti::Real)
     return if payoff.isCall[1]
@@ -831,10 +862,16 @@ function priceFDM2D(
 				r = log(rDFi / rDF) / dt
 
 				lbValue = 0.0 #computeLowerBoundary(isCall, useDirichlet, B, Smin, r, q, ti + dt * 0.5)
+				exNow = exerciseNow(payoff, ti, dt)
 				for iv ∈ eachindex(payoffVector)
 					F = reshape(payoffVector[iv], M * L)
 					updatePayoffExplicitTrans(F, useDirichlet, lbValue, M, L)
-					F .= RKGStep(s, a, b, w0, w1, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, Y0, Y1, Y2, useDirichlet, lbValue, lowerBoundA[iv], M, L)
+					# The stages run unconstrained. On an exercise step the constraint is applied to the completed step.
+					# Applying it inside the stages gave Bermudan values above the American ones when exercise was sparse.
+					F .= RKGStep(s, a, b, w0, w1, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, Y0, Y1, Y2, useDirichlet, lbValue, Float64[], M, L)
+					if exNow
+						F .= max.(F, vec(lowerBoundA[iv]))
+					end
 					payoffVector[iv] = reshape(F, (M, L))
 				end
 
