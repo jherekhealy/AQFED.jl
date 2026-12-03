@@ -36,7 +36,7 @@ function varianceByLogmoneyness(s::SVISection, y)
     return s.a + s.b * (s.rho * (y - s.m) + sqrt(sqrsy))
 end
 
-@inline function varianceSlopeCurvature(s::SVISection, y::Float64)
+@inline function varianceSlopeCurvature(s::SVISection, y::Real)
     ym = (y - s.m)
     sqrsy = s.s * s.s + ym * ym
     sqrtsy = sqrt(sqrsy)

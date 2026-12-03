@@ -11,12 +11,12 @@ using LinearAlgebra
 export basketLVPaths, simulateBasketLV
 
 function ndims(models::AbstractVector{<:LocalVolatilityModel}, specificTimes::Vector{Float64}, timestepSize::Float64)
-    genTimes = pathgenTimes(models[1], specificTimes, timestepSize)
+    genTimes = pathgenTimes(models[1], filter(>(0), specificTimes), timestepSize)
     return length(models) * (length(genTimes) - 1)
 end
 
-# Spot paths of the basket at the specificTimes: an array of size nSim x nTimes x nAssets.
-# specificTimes must be sorted. A time of 0 is recorded as the spot itself.
+# Spot paths of the basket at the specificTimes: an array of size nSim x nTimes x nAssets, by the local volatility
+# generator of pathgen.jl. specificTimes must be sorted. A time of 0 is recorded as the spot itself.
 function basketLVPaths(
     rng,
     models::AbstractVector{<:LocalVolatilityModel},
@@ -27,55 +27,19 @@ function basketLVPaths(
     start::Int,
     nSim::Int,
 )
-    nd = length(models)
-    length(spots) == nd || throw(ArgumentError("one spot per model is needed"))
-    size(correlation) == (nd, nd) || throw(ArgumentError("the correlation matrix must be nAssets x nAssets"))
-    specTimes = Float64.(specificTimes)
-    genTimes = pathgenTimes(models[1], specTimes, timestepSize)
-    L = Matrix(cholesky(Symmetric(Float64.(correlation))).L)
-    obs = Array{Float64,3}(undef, nSim, length(specTimes), nd)
-    t0 = genTimes[1]
-    lnspot = log.(Float64.(spots))
-    lnf0 = [logForward(models[i], lnspot[i], t0) for i in 1:nd]
-    lnforward = copy(lnf0)
-    x = [fill(lnf0[i], nSim) for i in 1:nd]
-    z = Matrix{Float64}(undef, nSim, nd)
-    iObs = 1
-    while iObs <= length(specTimes) && abs(specTimes[iObs] - t0) < 1e-8
-        for i in 1:nd
-            @views obs[:, iObs, i] .= exp.(x[i])
-        end
-        iObs += 1
+    g = lvPathGen(models, Float64.(spots), correlation, specificTimes; dt=timestepSize)
+    buf = pathBuffer(g, nSim)
+    fillPaths!(buf, g, pathWorkspace(g), rng, start, nSim)
+    return buf.S
+end
+
+# x += dlnf - lv h / 2 + sqrt(lv) zc, with lv the local variance over [t0, t1] at the log-moneyness x - lnforward.
+function lvStep!(x::AbstractVector, surface, lnforward, dlnf, t0, t1, h, zc::AbstractVector)
+    @inbounds for p in eachindex(x, zc)
+        lv = localVarianceByLogmoneyness(surface, x[p] - lnforward, t0, t1)
+        x[p] += dlnf - lv / 2 * h + sqrt(lv) * zc[p]
     end
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        sqrth = sqrt(h)
-        # independent normals, one dimension per asset and step, then correlated
-        for i in 1:nd
-            zi = @view z[:, i]
-            d = (dim - 1) * nd + i
-            skipTo!(rng, d, start, nSim)
-            nextn!(rng, d, zi)
-        end
-        zc = z * transpose(L)
-        zc .*= sqrth
-        for i in 1:nd
-            lnf1 = logForward(models[i], lnspot[i], t1)
-            lnforward[i] += lnf1 - lnf0[i]
-            logmoneyness = x[i] .- lnforward[i]
-            lv = localVarianceByLogmoneyness(models[i].surface, logmoneyness, t0, t1)
-            @. x[i] += lnf1 - lnf0[i] - lv / 2 * h + sqrt(lv) * zc[:, i]
-            lnf0[i] = lnf1
-        end
-        while iObs <= length(specTimes) && abs(specTimes[iObs] - t1) < 1e-8
-            for i in 1:nd
-                @views obs[:, iObs, i] .= exp.(x[i])
-            end
-            iObs += 1
-        end
-        t0 = t1
-    end
-    return obs
+    return x
 end
 
 # Price of a basket payoff under the local volatility basket. The payoff must observe at a single time.

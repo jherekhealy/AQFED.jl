@@ -125,7 +125,7 @@ end
     elseif x >= l.x[end]
         f.yMax
     else
-        PPInterpolation.evaluate(f.pp, locate(l, x), x)
+        PPInterpolation.evaluatePiece(f.pp, locate(l, x), x)  # evaluate(pp, i, z) before PPInterpolation 0.8
     end
     return f.isInverse ? inv(y) : y
 end
@@ -504,7 +504,7 @@ function _stepHestonLV!(st::QEState{T}, withMartingale::Bool, model::HestonModel
         end
         vIntegral = (vnew + vold) / 2
         st.logpathValues[j] = x + lndrift + ρσ * L * (vnew - vold - κ * θ * h) + (κρσ - L / 2) * L * vIntegral * h +
-                              ρBar * sqrt(vIntegral) * L * st.z1[j] + mcorr
+                              ρBar * _sqrtpos(vIntegral) * L * st.z1[j] + mcorr
         st.v[j] = vnew
     end
     return nothing

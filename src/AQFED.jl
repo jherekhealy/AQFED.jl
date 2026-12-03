@@ -112,13 +112,19 @@ include("mc/regression.jl")
 include("mc/black.jl")
 include("mc/heston.jl")
 include("mc/hestonpaths.jl")
-include("mc/longstaff_schwartz.jl")
 include("mc/lv.jl")
 include("mc/lvbasket.jl")
 include("mc/hestonlv.jl")
 include("mc/schobelzhu.jl")
+include("mc/hestonschemes.jl")
+include("mc/pathgen.jl")
 include("mc/cgmy.jl")
+include("mc/longstaff_schwartz.jl")
 end
+
+# The payoff language: the broadcast grammar (PayoffLib) and the per-path grammar (PathLib) on the generators above.
+include("payoff/payoff_lib.jl")
+include("payoff/path_lib.jl")
 
 module Collocation
 include("collocation/convex.jl") #utilities to ensure convexity of prices, and build X for collocation

@@ -116,7 +116,13 @@ function removeNode(cache::BBCache, entry::Entry)
     end
 end
 
+# Empties the cache, keeping its arrays for reuse (a new block of paths must not see the values of the previous one).
 function Base.empty!(cache::BBCache)
+    for e in values(cache.map)
+        push!(cache.spare, e.value)
+    end
+    append!(cache.spare, cache.evicted)
+    empty!(cache.evicted)
     empty!(cache.map)
     cache.head = nothing
     cache.tail = nothing

@@ -24,6 +24,11 @@ module MCDSL
 
 using Random, Statistics
 
+# The Ho-Lee model is the one of the payoff library (PayoffLib, payoff_lib.jl), loaded once for all engines.
+isdefined(Main, :PayoffLib) || Base.include(Main, joinpath(@__DIR__, "payoff_lib.jl"))
+const PLib = Main.PayoffLib
+holeeModel(m) = PLib.HoLee(m.spot, m.sigmaS, m.rho, m.r0, m.sigmaR)
+
 export FlatRateEquity, HoLeeEquity, Observe, Pay, Script, simulate, price, payments, groupDates
 export allocScenarios, generate!, discountToZero!, discountFactor
 export vanilla, autocall, accumulator, cliquet, asian
@@ -84,61 +89,15 @@ end
 
 # Exact transition for Ho-Lee with the stock correlated to the short rate. Uses the three normals per step.
 function generate!(m::HoLeeEquity, sc::Scenarios, Z::Array{Float64,3}, ds::AbstractVector{<:Real})
-    L = sc.logS
-    W = sc.aux.W
-    IW = sc.aux.IW
-    n = size(Z, 1)
-    s = m.sigmaR
-    sig = m.sigmaS
-    rho = m.rho
-    rhoPerp = sqrt(1 - m.rho^2)
-    tprev = 0.0
-    for g in eachindex(ds)
-        t1 = Float64(ds[g])
-        if t1 > tprev
-            dt = t1 - tprev
-            sdt = sqrt(dt)
-            drift = m.r0 * dt + s^2 * (t1^3 - tprev^3) / 6
-            @inbounds @simd for p in 1:n
-                Wp = g == 1 ? 0.0 : W[p, g-1]
-                IWp = g == 1 ? 0.0 : IW[p, g-1]
-                Sp = g == 1 ? log(m.spot) : L[p, g-1]
-                z1 = Z[p, g, 1]
-                z2 = Z[p, g, 2]
-                z3 = Z[p, g, 3]
-                dW = sdt * z1
-                dIW = Wp * dt + dt * sdt * (z1 / 2 + z2 / sqrt(12))
-                dWs = rho * dW + rhoPerp * sdt * z3
-                W[p, g] = Wp + dW
-                IW[p, g] = IWp + dIW
-                L[p, g] = Sp + drift + s * dIW - sig^2 * dt / 2 + sig * dWs
-            end
-            tprev = t1
-        else
-            @inbounds for p in 1:n
-                if g == 1
-                    W[p, g] = 0.0
-                    IW[p, g] = 0.0
-                    L[p, g] = log(m.spot)
-                else
-                    W[p, g] = W[p, g-1]
-                    IW[p, g] = IW[p, g-1]
-                    L[p, g] = L[p, g-1]
-                end
-            end
-        end
-    end
+    n, ng = size(sc.logS)
+    PLib.runGaussian!(reshape(sc.logS, n, ng, 1), sc.aux.W, sc.aux.IW, holeeModel(m), Float64.(ds), Z)
     return sc
 end
 
 # ---- model: stage 2 services, discounting ----
 
 # Conditional discount factor P(t,T)/B(t) of Ho-Lee given the state (t, W(t), ∫W) at t. Broadcasts over vectors.
-function discountFactor(m::HoLeeEquity, t::Real, W, intW, T::Real)
-    s = m.sigmaR
-    tau = T - t
-    @. exp(-tau * (m.r0 + s^2 * t^2 / 2 + s * W) - s^2 * t * tau^2 / 2 - (m.r0 * t + s^2 * t^3 / 6 + s * intW))
-end
+discountFactor(m::HoLeeEquity, t::Real, W, intW, T::Real) = PLib.dfTo(holeeModel(m), t, W, intW, T)
 
 # P(t,T)/B(t) for the paths `rows` on date g (time t), written into out. Flat rate: B(t) = exp(rt), P/B = exp(-rT).
 function discountToZero!(out::AbstractVector, m::FlatRateEquity, sc::Scenarios, rows, g::Integer, t::Real, T::Real)
@@ -147,17 +106,7 @@ function discountToZero!(out::AbstractVector, m::FlatRateEquity, sc::Scenarios, 
 end
 
 function discountToZero!(out::AbstractVector, m::HoLeeEquity, sc::Scenarios, rows, g::Integer, t::Real, T::Real)
-    s = m.sigmaR
-    tau = T - t
-    a = m.r0 + s^2 * t^2 / 2
-    b = s^2 * t * tau^2 / 2
-    c = m.r0 * t + s^2 * t^3 / 6
-    W = sc.aux.W
-    IW = sc.aux.IW
-    @inbounds @simd for i in eachindex(out)
-        p = rows[i]
-        out[i] = exp(-tau * (a + s * W[p, g]) - b - (c + s * IW[p, g]))
-    end
+    out .= PLib.dfTo(holeeModel(m), t, view(sc.aux.W, rows, g), view(sc.aux.IW, rows, g), T)
     return out
 end
 

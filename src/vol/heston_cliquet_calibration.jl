@@ -1,7 +1,8 @@
 using Optim
 import Random: seed!
 import AQFED.Random: Chacha8SIMD, ScrambledSobolSeq, Owen, ScramblingRngAdapter, Well1024a
-import AQFED.MonteCarlo: simulateIter, GridConfig, DVSS2X, ListPayoff, CliquetOption, PeriodicCashFlow, ndims
+import AQFED.MonteCarlo: schemePathGen, pathDims, specificTimes, GridConfig, DVSS2X, ListPayoff, CliquetOption, PeriodicCashFlow, ndims
+import AQFED.MonteCarlo
 import AQFED.Math: TanhTransformation, inv
 import AQFED.GlobalOptimization: Best1Bin, Best2Bin, Rand1Bin, Problem, OptimizerParams, makeDifferentialEvolutionOptimizer, optimize, TerminationCriteria, makeDifferentialEvolutionOptimizerWithElite, extract_population
 
@@ -24,12 +25,21 @@ function build_params(base::HestonModel, overrides::NamedTuple{names, TupTypes})
     )
 end
 
-# ── MC simulation: takes a full HestonParams ──
+# ── MC prices of the payoff outputs (a vector of means, a vector of standard errors) ──
+# The scheme generator of the Monte Carlo module on the payoff's dates and the grid of config, n points of the Sobol
+# sequence Owen-scrambled from the seed (common random numbers across parameters). ndim is not needed (kept for the
+# pricer signature). Any pricer with this signature can replace it (pricer keyword of the calibrations), the payoff DSL
+# for example.
 function simulate_outputs(model, spot, payoff, n, config, ndim; seed=42)
+	dates = specificTimes(payoff)
+	dates == config.specTimes || throw(ArgumentError("the grid configuration is not on the dates of the payoff"))
+	g = schemePathGen(model, spot, dates; dt=config.maxdt, method=config.method, withBB=config.method.withBB,
+		mindt=config.mindt, tstop=config.tstop, maxdt=config.maxdt)
 	rng = Chacha8SIMD(UInt32)
 	seed!(rng, seed)
-	seq = ScrambledSobolSeq(ndim, n, Owen(31, ScramblingRngAdapter(rng)))
-	return simulateIter(seq, model, spot, payoff, 0, n, config)
+	seq = ScrambledSobolSeq(pathDims(g), n, Owen(31, ScramblingRngAdapter(rng)))
+	m, se = MonteCarlo._meanStdErr(MonteCarlo._payoffValues(g, payoff, seq, 0, n, discountFactor(model, dates[end])))
+	return (m isa AbstractVector ? m : [m]), (se isa AbstractVector ? se : [se])
 end
 function interiorize(x0, lower, upper; margin_frac = 0.02)
 	x = copy(x0)
@@ -91,7 +101,7 @@ function de_bounds(
 	de_bounds(x0, paramNames, lower_abs, upper_abs; kwargs...)
 end
 # ── Generic calibrate function ──
-function calibrateCliquets(base::HestonModel, paramNames::Tuple, lower, upper, refValues; abstol = 1e-8, config::GridConfig{T} = GridConfig(base, specTimes, 1.0 / 52, DVSS2X(withBB = false), mindt = 0.5/365, tstop = 1.0), n_schedule = [4*1024],
+function calibrateCliquets(base::HestonModel, paramNames::Tuple, lower, upper, refValues; pricer = simulate_outputs, abstol = 1e-8, config::GridConfig{T} = GridConfig(base, specTimes, 1.0 / 52, DVSS2X(withBB = false), mindt = 0.5/365, tstop = 1.0), n_schedule = [4*1024],
 	spot = 1.0, payoff = ListPayoff([CliquetOption(
 		cap, -1.0, 1e100, 0.0, 0.0,
 		PeriodicCashFlow(
@@ -114,7 +124,7 @@ function calibrateCliquets(base::HestonModel, paramNames::Tuple, lower, upper, r
 			x = map((t, xri) -> t(xri), transforms, xr)
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n, config, ndim, seed=seed)
+			vals, _ = pricer(model, spot, payoff, n, config, ndim, seed=seed)
 			return isRelative ? sum(abs2, vals ./ refValues .- 1) : sum(abs2, vals .- refValues)
 		end
 		return objective
@@ -127,7 +137,7 @@ function calibrateCliquets(base::HestonModel, paramNames::Tuple, lower, upper, r
 			end
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n, config, ndim, seed=seed)
+			vals, _ = pricer(model, spot, payoff, n, config, ndim, seed=seed)
 			return isRelative ? sum(abs2, vals ./ refValues .- 1) : sum(abs2, vals .- refValues)
 		end
 		return objective
@@ -242,7 +252,7 @@ function calibrateCliquets(base::HestonModel, paramNames::Tuple, lower, upper, r
 			x = map((t, xri) -> t(xri), transforms, xr)
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n_polish, config, ndim, seed=seed)
+			vals, _ = pricer(model, spot, payoff, n_polish, config, ndim, seed=seed)
 			F .= (vals - refValues) .* 100
 			return F
 		end
@@ -260,7 +270,7 @@ end
 
 
 
-function calibrateCliquetsMultiseed(base::HestonModel, paramNames::Tuple, lower, upper, refValues; abstol = 1e-8, config::GridConfig{T} = GridConfig(base, specTimes, 1.0 / 52, DVSS2X(withBB = false), mindt = 0.5/365, tstop = 1.0), n_schedule=[4*1024], n_polish=n_schedule[end],
+function calibrateCliquetsMultiseed(base::HestonModel, paramNames::Tuple, lower, upper, refValues; pricer = simulate_outputs, abstol = 1e-8, config::GridConfig{T} = GridConfig(base, specTimes, 1.0 / 52, DVSS2X(withBB = false), mindt = 0.5/365, tstop = 1.0), n_schedule=[4*1024], n_polish=n_schedule[end],
 	spot = 1.0, payoff = ListPayoff([CliquetOption(
 		cap, -1.0, 1e100, 0.0, 0.0,
 		PeriodicCashFlow(
@@ -282,7 +292,7 @@ function calibrateCliquetsMultiseed(base::HestonModel, paramNames::Tuple, lower,
 			model = build_params(base, overrides)
 			av = 0.0
 			for seed in seeds
-				vals, _ = simulate_outputs(model, spot, payoff, n, config, ndim, seed=seed)
+				vals, _ = pricer(model, spot, payoff, n, config, ndim, seed=seed)
 				err = sum(abs2, vals .- refValues)
 				av+=err
 			end
@@ -321,7 +331,7 @@ function calibrateCliquetsMultiseed(base::HestonModel, paramNames::Tuple, lower,
 			x = map((t, xri) -> t(xri), transforms, xr)
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n_polish, config, ndim, seed=2026)
+			vals, _ = pricer(model, spot, payoff, n_polish, config, ndim, seed=2026)
 			F .=  (vals - refValues) .* 100
 			return F
 		end
@@ -393,6 +403,7 @@ function calibrateCliquets_kappa_grid(
 	kappa_grid = 1.0:1.0:10.0,
 	kappa_limits = (1.0, 10.0),
 	abstol = 1e-8,
+	pricer = simulate_outputs,
 	config = nothing,
 	n = 16*1024,
 	spot = 1.0,
@@ -426,6 +437,7 @@ function calibrateCliquets_kappa_grid(
 			upper2d,
 			refValues;
 			abstol = abstol,
+			pricer = pricer,
 			config = config,
 			n_schedule = [n],
 			spot = spot,
@@ -468,6 +480,7 @@ function calibrateCliquets_kappa_grid(
 		upper3d,
 		refValues;
 		abstol = abstol / 100,      # tighter tolerance for final polish
+		pricer = pricer,
 		config = config,
 		n_schedule = [n, n*4],
 		spot = spot,
@@ -546,6 +559,7 @@ function calibrateCliquetsProgressiveDE(
 	strategy = Best1Bin(0.9, 0.5),
 	rng = Chacha8SIMD(UInt32),
 	abstol = 1e-8,
+	pricer = simulate_outputs,
 	config::GridConfig = GridConfig(base, specTimes, 1.0/52, DVSS2X(withBB = false), mindt = 0.5/365, tstop = 1.0),
 	spot = 1.0,
 	payoff = ListPayoff([CliquetOption(
@@ -567,7 +581,7 @@ function calibrateCliquetsProgressiveDE(
 			end
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n, config, ndim_mc, seed=seed)
+			vals, _ = pricer(model, spot, payoff, n, config, ndim_mc, seed=seed)
 			return sum(abs2, vals .- refValues)
 		end
 		return objective
@@ -656,7 +670,7 @@ function calibrateCliquetsProgressiveDE(
 			x = map((t, xri) -> t(xri), transforms, xr)
 			overrides = NamedTuple{paramNames}(x)
 			model = build_params(base, overrides)
-			vals, _ = simulate_outputs(model, spot, payoff, n, config, ndim, seed=seed)
+			vals, _ = pricer(model, spot, payoff, n, config, ndim, seed=seed)
 			return sum(abs2, vals .- refValues)
 		end
 		return objective

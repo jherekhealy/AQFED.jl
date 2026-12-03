@@ -164,15 +164,16 @@ function localVarianceByLogmoneyness(
     w, dw, d2w = varianceSlopeCurvature(surface, y, t, indexT0)
     denom = @. ifelse(
         w == 0,
-        1,
+        one(w),
         1 - y / w * dw + 0.25 * (-0.25 * t^2 - t / w + y^2 / w^2) * dw^2 + 0.5 * d2w * t,
     )
     #w1 = map(y -> varianceByLogmoneyness(surface, y, t1, indexT1), y)
     w1 = varianceByLogmoneyness(surface, y, t1, indexT1)
     #may be worth using mid point t= (t0+t1)/2 and w(t0) below.
     num = @. (w1 * t1 - w * t0) / (t1 - t0)
+    # one number type in every branch (no Int/Float64 union: faster, and Enzyme needs it)
     lv = map(
-        (num, denom) -> ifelse(num < 0, 0, ifelse(denom < 0, 10.0, num / denom)),
+        (num, denom) -> (q = num / denom; ifelse(num < 0, zero(q), ifelse(denom < 0, oftype(q, 10), q))),
         num,
         denom,
     )

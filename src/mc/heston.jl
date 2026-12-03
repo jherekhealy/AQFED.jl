@@ -1,4 +1,5 @@
 import AQFED.Math: norminv
+import ForwardDiff
 
 import AQFED.TermStructure: HestonModel, DoubleHestonModel, SchobelZhuModel, discountFactor, forward, PiecewiseConstantFunction, HaganHestonPiecewiseParams, Curve
 import AQFED.Random: next!, nextn!, skipTo!
@@ -260,133 +261,18 @@ function inverseGaussian(μ, λ, normalZ, uniformU)
 end
 
 
-function simulateDVSS2X(
-    rng,
-    model::DoubleHestonModel{T},
-    spot::Float64,
-    payoff::MCPayoff,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    df = discountFactor(model, tte)
-    genTimes = pathgenTimes(model, specTimes, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        # cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u1 = Vector{Float64}(undef, nSim)
-    u2 = Vector{Float64}(undef, nSim)
-    u3 = Vector{Float64}(undef, nSim)
-    u4 = Vector{Float64}(undef, nSim)
-    xsi1 = u1
-    xsi2 = u2
-    v1 = Vector{T}(undef, nSim)
-    v2 = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = logForward(model, lnspot, t0)
-    logpathValues .= lnf0
-    v1 .= model.params.heston1.v0
-    v2 .= model.params.heston2.v0
-    ρ1Bar = sqrt(1 - model.params.heston1.ρ^2)
-    ρ2Bar = sqrt(1 - model.params.heston2.ρ^2)
-    ndimsh = length(genTimes) - 1
-    local payoffValues
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        ek1dth = exp(-model.params.heston1.κ * h / 2)
-        ek2dth = exp(-model.params.heston2.κ * h / 2)
-        c10 = model.params.heston1.θ * h / 4
-        c11 = (ek1dth - 1) / (model.params.heston1.κ * 2)
-        c12 = model.params.heston1.θ * (1 - ek1dth)
-        c20 = model.params.heston2.θ * h / 4
-        c21 = (ek2dth - 1) / (model.params.heston2.κ * 2)
-        c22 = model.params.heston2.θ * (1 - ek2dth)
-
-        if withBB
-            d = dim
-            transformByDim!(bb, rng, start, d, xsi1, cache)
-            skipTo!(rng, d + ndimsh, start, length(xsi1))
-            transformByDim!(bb, rng, start, d + ndimsh, xsi2, cache)
-            skipTo!(rng, d + 2ndimsh, start, length(u3))
-            next!(rng, d + 2ndimsh, u3)
-            skipTo!(rng, d + 3ndimsh, start, length(u4))
-            next!(rng, d + 3ndimsh, u4)
-        else
-            d = 4 * (dim - 1) + 1
-            skipTo!(rng, d, start, length(xsi1))
-            nextn!(rng, d, xsi1)
-            skipTo!(rng, d + 1, start, length(xsi2))
-            nextn!(rng, d + 1, xsi2)
-            xsi1 .*= sqrt(h)
-            xsi2 .*= sqrt(h)
-            skipTo!(rng, d + 2, start, length(u3))
-            next!(rng, d + 2, u3)
-            skipTo!(rng, d + 3, start, length(u4))
-            next!(rng, d + 3, u4)
-        end
-
-        v1Tmp = @. (v1 * ek1dth + c12) / model.params.heston1.σ^2
-        yr1 = map(
-            (vTmp, u2) -> ifelse(
-                vTmp > 1.896 * h,  #limit for y1 > 0 => 1.89564392373896
-                dvss2_case1(vTmp, u2, h),
-                dvss2_case2(vTmp, u2, h),
-            ),
-            v1Tmp,
-            u3,
-        )
-        v2Tmp = @. (v2 * ek2dth + c22) / model.params.heston2.σ^2
-        yr2 = map(
-            (vTmp, u2) -> ifelse(
-                vTmp > 1.896 * h,  #limit for y1 > 0 => 1.89564392373896
-                dvss2_case1(vTmp, u2, h),
-                dvss2_case2(vTmp, u2, h),
-            ),
-            v2Tmp,
-            u4,
-        )
-
-        xb = v1Tmp # reuse var
-        @. xb =
-            logpathValues - c10 - c20 +
-            c11 * (v1 - model.params.heston1.θ) + c21 * (v2 - model.params.heston2.θ) +
-            model.params.heston1.σ * (ρ1Bar * xsi1 * sqrt((v1Tmp + yr1) / 2) + model.params.heston1.ρ * (yr1 - v1Tmp)) +
-            model.params.heston2.σ * (ρ2Bar * xsi2 * sqrt((v2Tmp + yr2) / 2) + model.params.heston2.ρ * (yr2 - v2Tmp))
-
-        yr1 .= model.params.heston1.σ^2 * yr1
-        yr2 .= model.params.heston2.σ^2 * yr2
-        lnf1 = logForward(model, lnspot, t1)
-        @. (logpathValues = lnf1 - lnf0 + xb - c10 - c20 + c11 * (yr1 - model.params.heston1.θ) + c21 * (yr2 - model.params.heston2.θ))
-        @. v1 = yr1 * ek1dth + c12
-        @. v2 = yr2 * ek2dth + c22
-        # advancePayoff(payoff, t1, )
-        if t1 == tte
-            pathValues = xb #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, df), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
+# Double Heston DVSS2X on the dates of the payoff: the scheme generator of pathgen.jl.
+function simulateDVSS2X(rng, model::DoubleHestonModel, spot::Float64, payoff::MCPayoff, start::Int, nSim::Int,
+    timestepSize::Float64; withBB=false, cacheSize=0)
+    g = schemePathGen(model, spot, specificTimes(payoff); dt=timestepSize, method=DVSS2X(), withBB=withBB)
+    return _meanStdErr(_payoffValues(g, payoff, rng, start, nSim, discountFactor(model, specificTimes(payoff)[end])))
 end
 
-@inline function dvss2_case1(vTmp, u2, h)
+# The DVSS2X variance step draws y from a three point law (y1, y0, y2 with probabilities p1, 1 - p1 - p2, p2) by
+# comparing the uniform u2 with p1 and 1 - p2. dvss2_case1p and dvss2_case2p return the value and the probability of
+# the point drawn: the probability carries the derivative in the parameters that the pathwise derivative misses
+# (see scoreWeight).
+@inline function dvss2_case1p(vTmp, u2, h)
     delta = (21.0 / 4 * h + 12 * vTmp) * h
     sqrtDelta = sqrt(delta)
     s = 1.5 * h
@@ -397,505 +283,69 @@ end
     y1 = vTmp + (s - sqrtDelta) / 2
     y2 = y1 + sqrtDelta
     return if (u2 < p1)
-        y1
+        (y1, p1)
     elseif u2 > 1 - p2
-        y2
+        (y2, p2)
     else
-        y0
+        (y0, 1 - p1 - p2)
     end
 end
 
-@inline function dvss2_case2(vTmp, u2, h)
+@inline function dvss2_case2p(vTmp, u2, h)
     denom = (2 * vTmp + h)
     s = denom + (5 * vTmp + 2 * h) * h / denom
     delta = h * (((16 * vTmp + 33 * h) * vTmp + 18 * h^2) * vTmp + 3 * h^3)
     sqrtDelta = sqrt(delta) / denom
     p1 = vTmp * (2 * (vTmp + h) - s - sqrtDelta) / (sqrtDelta * (sqrtDelta - s))
     p2 = vTmp * (2 * (vTmp + h) - s + sqrtDelta) / (sqrtDelta * (sqrtDelta + s))
-    y0 = 0.0
     y1 = (s - sqrtDelta) * 0.5
     y2 = y1 + sqrtDelta
     return if (u2 < p1)
-        y1
+        (y1, p1)
     elseif u2 > 1 - p2
-        y2
+        (y2, p2)
     else
-        y0
+        (zero(y1), 1 - p1 - p2)
     end
+end
+@inline dvss2_case1(vTmp, u2, h) = dvss2_case1p(vTmp, u2, h)[1]
+@inline dvss2_case2(vTmp, u2, h) = dvss2_case2p(vTmp, u2, h)[1]
+# value and probability of the point drawn, in the units y = v / σ^2
+@inline dvss2p(vTmp, u2, h) = vTmp > 1.896 * h ? dvss2_case1p(vTmp, u2, h) : dvss2_case2p(vTmp, u2, h)
+
+# Likelihood ratio weight of a scheme with a discrete law (DVSS2X, the two point branch of Alfonsi2). A path that draws
+# the points of probabilities q_1, ..., q_n carries the weight L = prod_i q_i / detach(q_i). Its value is exactly 1, its
+# derivative is the score sum_i ∂ log q_i: paying L times the cash flows makes the pathwise derivative unbiased.
+# detach drops the derivative: the value of a ForwardDiff number, and for Enzyme a function declared inactive.
+@noinline detach(x::Real) = x
+detach(x::ForwardDiff.Dual) = detach(ForwardDiff.value(x))
+@inline scoreFactor(q) = q / detach(q)
+
+
+
+# Time-dependent Heston (no drift, undiscounted), full truncation, with a leverage function of time on the asset.
+function simulateFullTruncation(rng, model::HestonTSParams, spot, payoff::VanillaOption, start::Int, nSim::Int,
+    timestepSize::Float64; withBB=false, cacheSize=0, leverageFunction=UnitLeverage())
+    g = schemePathGen(timeDependentHeston(model; leverage=leverageFunction), spot, specificTimes(payoff); dt=timestepSize,
+        method=FullTruncation(), withBB=withBB)
+    return _meanStdErr(_payoffValues(g, payoff, rng, start, nSim, 1.0))
 end
 
 
 
-function simulateFullTruncation(
-    rng,
-    model::HestonTSParams,
-    spot::T,
-    payoff::VanillaOption,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-    leverageFunction=t -> 1
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    iLast = searchsortedfirst(model.startTime, tte)
-    specTimesAll = sort(unique(vcat(specTimes, model.startTime[2:(iLast-1)])))
-    genTimes = pathgenTimes(model, specTimesAll, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        # cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u = Array{Float64}(undef, (nSim, 2))
-    u1 = @view u[:, 1]
-    u2 = @view u[:, 2]
-    v = Vector{T}(undef, nSim)
-    sqrtmv = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = lnspot
-    logpathValues .= lnf0
-    v .= model.v0
-    kappaFunc = PiecewiseConstantFunction(model.startTime, model.κ)
-    thetaFunc = PiecewiseConstantFunction(model.startTime, model.θ)
-    rhoFunc = PiecewiseConstantFunction(model.startTime, model.ρ)
-    sigmaFunc = PiecewiseConstantFunction(model.startTime, model.σ)
-    ndimsh = length(genTimes) - 1
-    #  println("genTimes ",genTimes)
-    local payoffValues
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        κ = kappaFunc(t0 + h / 2)
-        θ = thetaFunc(t0 + h / 2)
-        ρ = rhoFunc(t0 + h / 2)
-        σ = sigmaFunc(t0 + h / 2)
-        lev = leverageFunction(t0 + h / 2)
-        ρBar = sqrt(1 - ρ^2)
-        sqrth = sqrt(h)
-        if withBB
-            transformByDim!(bb, rng, start, dim, u, cache)
-        else
-            d = 2 * dim - 1
-            skipTo!(rng, d, start, length(u1))
-            nextn!(rng, d, u1)
-            skipTo!(rng, d + 1, start, length(u2))
-            nextn!(rng, d + 1, u2)
-            #@inbounds @. u *= sqrth
-            u1 .*= sqrth
-            u2 .*= sqrth
-        end
-        lnf1 = lnspot #logForward(model, lnspot, t1)
-        @. sqrtmv = sqrt(max(v, 0))
-        @. logpathValues +=
-            lnf1 - lnf0 - (0.5 * (lev * sqrtmv)^2) * h + lev * sqrtmv * (u1 * ρBar + u2 * ρ)
-        # for (i,p) in enumerate(logpathValues)
-        #     if isnan(p)
-        #         println(i," nan ",sqrtmv[i], " ",u1[i]," ", u2[i])
-        #     end
-        # end
-        @. v += κ * (θ - sqrtmv^2) * h + σ * sqrtmv * u2
-
-        if t1 == tte
-            pathValues = sqrtmv #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, 1.0), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
+# Hagan's time-dependent Heston, DVSS2X.
+function simulateDVSS2X(rng, model::HaganHestonPiecewiseParams, spot::Float64, forecastCurve::Curve, discountCurve::Curve,
+    payoff::VanillaOption, start::Int, nSim::Int, timestepSize::Float64; withBB=false, cacheSize=0)
+    g = schemePathGen(timeDependentHeston(model; driftCurve=forecastCurve, discountCurve=discountCurve), spot,
+        specificTimes(payoff); dt=timestepSize, method=DVSS2X(), withBB=withBB)
+    return _meanStdErr(_payoffValues(g, payoff, rng, start, nSim, discountFactor(discountCurve, specificTimes(payoff)[end])))
 end
 
 
-
-function simulateDVSS2X(
-    rng,
-    model::HaganHestonPiecewiseParams{T},
-    spot::Float64,
-    forecastCurve::Curve,
-    discountCurve::Curve,
-    payoff::VanillaOption,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    df = discountFactor(discountCurve, tte)
-    iLast = searchsortedfirst(model.startTime, tte)
-    specTimesAll = sort(unique(vcat(specTimes, model.startTime[2:(iLast-1)])))
-    genTimes = pathgenTimes(model, specTimesAll, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        # cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u1 = Vector{Float64}(undef, nSim)
-    u2 = Vector{Float64}(undef, nSim)
-    xsi = u1
-    v = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = lnspot
-    v .= 1.0
-    levFunc = PiecewiseConstantFunction(model.startTime, model.leverage)
-    rhoFunc = PiecewiseConstantFunction(model.startTime, model.ρ)
-    sigmaFunc = PiecewiseConstantFunction(model.startTime, model.σ)
-
-    logpathValues .= lnf0
-    ndimsh = length(genTimes) - 1
-    local payoffValues
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h0 = (t1 - t0)
-        θ = levFunc(t0 + h0 / 2)
-        ρ = rhoFunc(t0 + h0 / 2)
-        σ = sigmaFunc(t0 + h0 / 2)
-        ρBar = sqrt(1 - ρ^2)
-        h = (t1 - t0) * θ^2
-        ekdth = exp(-model.κ * h0 / 2)
-        c0 = h / 4
-        c1 = (ekdth - 1) / (model.κ * 2) * θ^2
-        c2 = (1 - ekdth)
-        if withBB
-            d = dim
-            transformByDim!(bb, rng, start, d, xsi, cache)
-            skipTo!(rng, d + ndimsh, start, length(u2))
-            next!(rng, d + ndimsh, u2)
-        else
-            d = 2 * dim - 1
-            skipTo!(rng, d, start, length(xsi))
-            nextn!(rng, d, xsi)
-            xsi .*= sqrt(h0)
-            skipTo!(rng, d + 1, start, length(u2))
-            next!(rng, d + 1, u2)
-        end
-
-        vTmp = @. (v * ekdth + c2) / σ^2 * θ^2
-        yr = map(
-            (vTmp, u2) -> ifelse(
-                vTmp > 1.896 * h,  #limit for y1 > 0 => 1.89564392373896
-                dvss2_case1(vTmp, u2, h),
-                dvss2_case2(vTmp, u2, h),
-            ),
-            vTmp,
-            u2,
-        )
-        xb = vTmp # reuse var
-        @. xb =
-            logpathValues - c0 +
-            c1 * (v - 1) +
-            σ / θ * (θ * ρBar * xsi * sqrt((vTmp + yr) / 2) + ρ * (yr - vTmp))
-        yr .= (σ / θ)^2 * yr
-        lnf1 = logForward(forecastCurve, lnspot, t1)
-        @. logpathValues = lnf1 - lnf0 + xb - c0 + c1 * (yr - 1)
-        @. v = yr * ekdth + c2
-        # advancePayoff(payoff, t1, )
-        if t1 == tte
-            pathValues = xb #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, df), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
-end
-
-function simulateFullTruncationHagan(
-    rng,
-    model::HaganHestonPiecewiseParams{T},
-    spot::T,
-    forecastCurve::Curve,
-    discountCurve::Curve,
-    payoff::VanillaOption,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    df = discountFactor(discountCurve, tte)
-    iLast = searchsortedfirst(model.startTime, tte)
-    specTimesAll = sort(unique(vcat(specTimes, model.startTime[2:(iLast-1)])))
-    genTimes = pathgenTimes(model, specTimesAll, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        # cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u = Array{Float64}(undef, (nSim, 2))
-    u1 = @view u[:, 1]
-    u2 = @view u[:, 2]
-    v = Vector{T}(undef, nSim)
-    sqrtmv = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = lnspot
-    logpathValues .= lnf0
-    v .= 1.0
-    levFunc = PiecewiseConstantFunction(model.startTime, model.leverage)
-    rhoFunc = PiecewiseConstantFunction(model.startTime, model.ρ)
-    sigmaFunc = PiecewiseConstantFunction(model.startTime, model.σ)
-    ndimsh = length(genTimes) - 1
-    #  println("genTimes ",genTimes)
-    local payoffValues
-    jump = 0.0
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        κ = model.κ
-        θ = levFunc(t0 + h / 2)
-        ρ = rhoFunc(t0 + h / 2)
-        σ = sigmaFunc(t0 + h / 2)
-        ρBar = sqrt(1 - ρ^2)
-        sqrth = sqrt(h)
-        if withBB
-            transformByDim!(bb, rng, start, dim, u, cache)
-        else
-            d = 2 * dim - 1
-            skipTo!(rng, d, start, length(u1))
-            nextn!(rng, d, u1)
-            skipTo!(rng, d + 1, start, length(u2))
-            nextn!(rng, d + 1, u2)
-            #@inbounds @. u *= sqrth
-            u1 .*= sqrth
-            u2 .*= sqrth
-        end
-        lnf1 = logForward(forecastCurve, lnspot, t1)
-        @. sqrtmv = sqrt(max(v, 0))
-        @. logpathValues +=
-            lnf1 - lnf0 - (0.5 * max(0, (θ * sqrtmv)^2)) * h + sqrt(max(0, (sqrtmv * θ)^2)) * (u1 * ρBar + u2 * ρ)
-        # for (i,p) in enumerate(logpathValues)
-        #     if isnan(p)
-        #         println(i," nan ",sqrtmv[i], " ",u1[i]," ", u2[i])
-        #     end
-        # end
-        @. v += κ * (1 - sqrtmv^2) * h + σ * sqrtmv * u2
-        #@. v /= θ/θ0 
-
-        if t1 == tte
-            pathValues = sqrtmv #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, df), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
-end
-
-
-function simulateFullTruncationHagan(
-    rng,
-    model::HestonTSParams,
-    spot::T,
-    payoff::VanillaOption,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    specTimesAll = sort(vcat(specTimes, model.startTime[2:end]))
-    genTimes = pathgenTimes(model, specTimesAll, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        # cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u = Array{Float64}(undef, (nSim, 2))
-    u1 = @view u[:, 1]
-    u2 = @view u[:, 2]
-    v = Vector{T}(undef, nSim)
-    sqrtmv = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = lnspot
-    logpathValues .= lnf0
-    v .= 1.0
-    kappaFunc = PiecewiseConstantFunction(model.startTime, model.κ)
-    thetaFunc = PiecewiseConstantFunction(model.startTime, model.θ)
-    rhoFunc = PiecewiseConstantFunction(model.startTime, model.ρ)
-    sigmaFunc = PiecewiseConstantFunction(model.startTime, model.σ)
-    ndimsh = length(genTimes) - 1
-    #  println("genTimes ",genTimes)
-    local payoffValues
-    θ0 = model.θ[1]
-    jump = 0.0
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        κ = kappaFunc(t0 + h / 2)
-        θ = thetaFunc(t0 + h / 2)
-        ρ = rhoFunc(t0 + h / 2)
-        σ = sigmaFunc(t0 + h / 2)
-        ρBar = sqrt(1 - ρ^2)
-        sqrth = sqrt(h)
-        if withBB
-            transformByDim!(bb, rng, start, dim, u, cache)
-        else
-            d = 2 * dim - 1
-            skipTo!(rng, d, start, length(u1))
-            nextn!(rng, d, u1)
-            skipTo!(rng, d + 1, start, length(u2))
-            nextn!(rng, d + 1, u2)
-            #@inbounds @. u *= sqrth
-            u1 .*= sqrth
-            u2 .*= sqrth
-        end
-        lnf1 = lnspot #logForward(model, lnspot, t1)
-        @. sqrtmv = sqrt(max(v, 0))
-        @. logpathValues +=
-            lnf1 - lnf0 - (0.5 * max(0, θ * sqrtmv^2)) * h + sqrt(max(0, sqrtmv^2 * θ)) * (u1 * ρBar + u2 * ρ)
-        # for (i,p) in enumerate(logpathValues)
-        #     if isnan(p)
-        #         println(i," nan ",sqrtmv[i], " ",u1[i]," ", u2[i])
-        #     end
-        # end
-        @. v += κ * (1 - sqrtmv^2) * h + σ / sqrt(θ) * sqrtmv * u2
-        #@. v /= θ/θ0 
-
-        if t1 == tte
-            pathValues = sqrtmv #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, 1.0), pathValues)
-        end
-        t0 = t1
-        θ0 = θ
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
-end
-
-
-function simulateFullTruncation(
-    rng,
-    model::DoubleHestonModel{T},
-    spot::Float64,
-    payoff::VanillaOption,
-    start::Int,
-    nSim::Int,
-    timestepSize::Float64;
-    withBB=false,
-    cacheSize=0,
-) where {T}
-    specTimes = specificTimes(payoff)
-    tte = specTimes[end]
-    df = discountFactor(model, tte)
-    genTimes = pathgenTimes(model, specTimes, timestepSize)
-    logpathValues = Vector{T}(undef, nSim)
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        cache = BBCache{Int,Array{Float64,2}}(cacheSize)
-        # cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u = Array{Float64}(undef, (nSim, 4))
-    u1 = @view u[:, 1]
-    u2 = @view u[:, 2]
-    u3 = @view u[:, 3]
-    u4 = @view u[:, 4]
-    v1 = Vector{T}(undef, nSim)
-    v2 = Vector{T}(undef, nSim)
-    sqrtmv1 = Vector{T}(undef, nSim)
-    sqrtmv2 = Vector{T}(undef, nSim)
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = logForward(model, lnspot, t0)
-    logpathValues .= lnf0
-    v1 .= model.params.heston1.v0
-    v2 .= model.params.heston2.v0
-    ρ1Bar = sqrt(1 - model.params.heston1.ρ^2)
-    ρ2Bar = sqrt(1 - model.params.heston2.ρ^2)
-    ndimsh = length(genTimes) - 1
-    local payoffValues
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        sqrth = sqrt(h)
-        if withBB
-            transformByDim!(bb, rng, start, dim, u, cache)
-        else
-            d = 4 * (dim - 1) + 1
-            skipTo!(rng, d, start, length(u1))
-            nextn!(rng, d, u1)
-            skipTo!(rng, d + 1, start, length(u2))
-            nextn!(rng, d + 1, u2)
-            skipTo!(rng, d + 2, start, length(u3))
-            nextn!(rng, d + 2, u3)
-            skipTo!(rng, d + 3, start, length(u4))
-            nextn!(rng, d + 3, u4)
-            #@inbounds @. u *= sqrth
-            u1 .*= sqrth
-            u2 .*= sqrth
-            u3 .*= sqrth
-            u4 .*= sqrth
-        end
-        lnf1 = logForward(model, lnspot, t1)
-        @. sqrtmv1 = sqrt(max(v1, 0))
-        @. sqrtmv2 = sqrt(max(v2, 0))
-        @. logpathValues +=
-            lnf1 - lnf0 - (0.5 * (sqrtmv1^2 + sqrtmv2^2)) * h + sqrtmv1 * (u1 * ρ1Bar + u3 * model.params.heston1.ρ) + sqrtmv2 * (u2 * ρ2Bar + u4 * model.params.heston2.ρ)
-        # for (i,p) in enumerate(logpathValues)
-        #     if isnan(p)
-        #         println(i," nan ",sqrtmv[i], " ",u1[i]," ", u2[i])
-        #     end
-        # end
-        @. v1 += model.params.heston1.κ * (model.params.heston1.θ - sqrtmv1^2) * h + model.params.heston1.σ * sqrtmv1 * u3
-        @. v2 += model.params.heston2.κ * (model.params.heston2.θ - sqrtmv2^2) * h + model.params.heston2.σ * sqrtmv2 * u4
-
-        if t1 == tte
-            pathValues = sqrtmv1 #reuse Var
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoffOnPath(payoff, x, df), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
+function simulateFullTruncation(rng, model::DoubleHestonModel, spot::Float64, payoff::MCPayoff, start::Int, nSim::Int,
+    timestepSize::Float64; withBB=false, cacheSize=0)
+    g = schemePathGen(model, spot, specificTimes(payoff); dt=timestepSize, method=FullTruncation(), withBB=withBB)
+    return _meanStdErr(_payoffValues(g, payoff, rng, start, nSim, discountFactor(model, specificTimes(payoff)[end])))
 end
 function simulateIter(
     rng,
@@ -921,7 +371,7 @@ function simulateIter(
     lnspot = log(spot)
     ρBar = sqrt(1 - model.ρ^2)
 
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     z = Vector{Float64}(undef, (length(genTimes) - 1) * 2)
     u = Array{Float64}(undef, 2, length(genTimes) - 1)
@@ -1032,7 +482,7 @@ function simulateIter(
     psiC = 1.5
 
     obsPath = zeros(T, length(specTimes))
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     for sim in 1:nSim
         next!(rng, u)
@@ -1088,7 +538,7 @@ function simulateIter(
             vIntegral = (vNew + v) / 2
             logpathValue += lnf[i+1] - lnf[i] + model.ρ / model.σ * (vNew - v - model.κ * model.θ * h[i]) +
                             (model.κ * model.ρ / model.σ - 1 / 2) * vIntegral * h[i] +
-                            ρBar * sqrt(vIntegral) * z1[i] + martingaleCorrection
+                            ρBar * _sqrtpos(vIntegral) * z1[i] + martingaleCorrection
             v = vNew
 
             nextObs = _record_observation!(obsPath, nextObs, obsIdx, i, logpathValue)
@@ -1171,7 +621,7 @@ function simulateIter(
     c = model.σ
     obsPath = zeros(length(specTimes))
 
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
     ebm1 = @. (exp(b * h) - 1) / b
 
     for sim in 1:nSim
@@ -1262,7 +712,7 @@ function simulateIter(
     u2 = @view u[2, :]
     z1 = zeros(length(h))
     obsPath = zeros(length(specTimes))
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     for sim in 1:nSim
         next!(rng, u)
@@ -1538,148 +988,12 @@ Alfonsi2(; withBB::Bool=false) = Alfonsi2(withBB)
 variatesPerStep(::HestonModel, ::Alfonsi2) = 2
 const variatesPerStepAlfonsi2 = 2
 
-function simulate(
-    rng,
-    model::HestonModel{T},
-    spot::Float64,
-    payoff::MCPayoff,
-    start::Int,
-    nSim::Int,
-    config::GridConfig{Alfonsi2};
-    withBB=config.method.withBB,
-    cacheSize=0,
-) where {T}
-    specTimes = config.specTimes
-    genTimes = config.genTimes
-    tte = specTimes[end]
-    df = discountFactor(model, tte)
-
-    logpathValues = Vector{T}(undef, nSim)
-    obsPath = Matrix{T}(undef, nSim, length(specTimes))
-
-    local bb, cache
-    if withBB
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        if cacheSize == 0
-            nSteps = length(genTimes) - 1
-            cacheSize = ceil(Int, log2(nSteps)) * 4
-        end
-        cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-
-    u1 = Vector{Float64}(undef, nSim)   # Gaussian for asset leg
-    u2 = Vector{Float64}(undef, nSim)   # Uniform for variance branch
-    w = u1
-    v = Vector{T}(undef, nSim)
-
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = logForward(model, lnspot, t0)
-    logpathValues .= lnf0
-    v .= model.v0
-
-    κ = model.κ
-    θ = model.θ
-    σ = model.σ
-    ρ = model.ρ
-    ρBar = sqrt(1 - ρ^2)
-
-    ndimsh = length(genTimes) - 1
-
-    ekappadt = Vector{Float64}(undef, ndimsh)
-    K2 = Vector{Float64}(undef, ndimsh)
-
-    lastTime = t0
-    for (i, time) in enumerate(genTimes[2:end])
-        dt = time - lastTime
-        ekdt = exp(-κ * dt)
-        ekappadt[i] = ekdt
-        K2[i] = 0.0
-        if σ^2 > 4 * κ * θ
-            ψ = (1 - sqrt(ekdt)) / κ
-            ekhalf = sqrt(1.0 / ekdt)
-            term = sqrt(ekhalf * (σ^2 / 4 - θ * κ) * ψ) + σ * 0.5 * sqrt(3 * dt)
-            K2[i] = ekhalf * ((σ^2 / 4 - θ * κ) * ψ + term * term)
-        end
-        lastTime = time
-    end
-
-    payoffValues = zeros(nSim)
-    iObs = 1
-
-    for (dim, t1) in enumerate(genTimes[2:end])
-        dt = t1 - t0
-        ekdt = ekappadt[dim]
-
-        if withBB
-            transformByDim!(bb, rng, start, dim, w, cache)
-            skipTo!(rng, dim + ndimsh, start, length(u2))
-            next!(rng, dim + ndimsh, u2)
-        else
-            d = 2 * dim - 1
-            skipTo!(rng, d, start, length(u1))
-            nextn!(rng, d, w)
-            w .*= sqrt(dt)
-            skipTo!(rng, d + 1, start, length(u2))
-            next!(rng, d + 1, u2)
-        end
-
-        lnf1 = logForward(model, lnspot, t1)
-
-        @inbounds for j in eachindex(v)
-            vOld = v[j]
-            uv = u2[j]
-            vNew = vOld
-
-            if vOld >= K2[dim]
-                y = 0.0
-                sixu = 6 * uv
-                if sixu < 1.0
-                    y = sqrt(3.0)
-                elseif sixu < 2.0
-                    y = -sqrt(3.0)
-                end
-
-                ψ = (1 - sqrt(ekdt)) / κ
-                term = sqrt((κ * θ - σ^2 * 0.25) * ψ + sqrt(ekdt) * vOld) + σ * 0.5 * sqrt(dt) * y
-                vNew = sqrt(ekdt) * term * term + (κ * θ - σ^2 * 0.25) * ψ
-            else
-                m = θ + (vOld - θ) * ekdt
-                s2 = vOld * σ^2 * ekdt / κ * (1 - ekdt) + (θ * σ^2) / (2 * κ) * (1 - ekdt) * (1 - ekdt)
-                u2mom = s2 + m * m
-                π = 0.5 - 0.5 * sqrt(1 - m * m / u2mom)
-                if uv <= π
-                    vNew = m / (2 * π)
-                else
-                    vNew = m / (2 * (1 - π))
-                end
-            end
-
-            vIntegral = 0.5 * (vNew + vOld)
-
-            logpathValues[j] +=
-                (lnf1 - lnf0) +
-                ρ / σ * (vNew - vOld - κ * θ * dt) +
-                (κ * ρ / σ - 0.5) * vIntegral * dt +
-                ρBar * sqrt(vIntegral) * w[j]
-
-            v[j] = vNew
-        end
-
-        if abs(t1 - specTimes[iObs]) < 1e-8
-            obsPath[:, iObs] = exp.(logpathValues)
-            iObs += 1
-        end
-        if abs(t1 - tte) < 1e-8
-            payoffValues .= [evaluatePayoffOnPath(payoff, path, df) for path in eachrow(obsPath)]
-        end
-
-        t0 = t1
-        lnf0 = lnf1
-    end
-
-    payoffMean = mean(payoffValues)
-    return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
+# Alfonsi's second order scheme on the grid of config: the scheme generator of pathgen.jl.
+function simulate(rng, model::HestonModel, spot::Float64, payoff::MCPayoff, start::Int, nSim::Int, config::GridConfig{Alfonsi2};
+    withBB=config.method.withBB, cacheSize=0)
+    g = schemePathGen(model, spot, config.specTimes; dt=config.maxdt, method=config.method, withBB=withBB,
+        mindt=config.mindt, tstop=config.tstop, maxdt=config.maxdt)
+    return _meanStdErr(_payoffValues(g, payoff, rng, start, nSim, discountFactor(model, config.specTimes[end])))
 end
 
 function simulate(
@@ -1723,7 +1037,7 @@ function simulateIter(
     end
 
     lnspot = log(spot)
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     κ = model.κ
     θ = model.θ
@@ -2034,7 +1348,7 @@ function _common_sim_data(
     h = genTimes[2:end] .- genTimes[1:(end-1)]
     sqrth = sqrt.(h)
     lnspot = log(spot)
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
     obsIdx = _obs_indices(genTimes, specTimes)
     df = discountFactor(model, specTimes[end])
     ρBar = sqrt(1 - model.ρ^2)
@@ -2120,9 +1434,12 @@ struct DVSS2XState{T,PV}
     payoffValues::PV
     xsi::Vector{Float64}
     u2::Vector{Float64}
-    vTmp::Vector{Float64}
-    yr::Vector{Float64}
+    vTmp::Vector{T}
+    yr::Vector{T}
+    lw::Vector{T}          # likelihood ratio weight of the path (value 1), see scoreWeight
 end
+scoreWeight(st) = nothing
+scoreWeight(st::DVSS2XState) = st.lw
 function init_scheme_state(::FullTruncation, ::Type{T}, payoff, nSim::Int, nObs::Int) where {T}
     return FTState(
         Vector{T}(undef, nSim),
@@ -2167,8 +1484,9 @@ function init_scheme_state(::DVSS2X, ::Type{T}, payoff, nSim::Int, nObs::Int) wh
         _allocate_payoff_values(payoff, nSim),
         Vector{Float64}(undef, nSim),
         Vector{Float64}(undef, nSim),
-        Vector{Float64}(undef, nSim),
-        Vector{Float64}(undef, nSim),
+        Vector{T}(undef, nSim),
+        Vector{T}(undef, nSim),
+        Vector{T}(undef, nSim),
     )
 end
 
@@ -2193,6 +1511,7 @@ end
 @inline function reset_state!(st::DVSS2XState, model::HestonModel, lnf0)
     fill!(st.logpathValues, lnf0)
     fill!(st.v, model.v0)
+    fill!(st.lw, one(eltype(st.lw)))
     return nothing
 end
 
@@ -2387,7 +1706,7 @@ function step!(
     @views begin
         u1 = st.u[:, 1]
         u2 = st.u[:, 2]
-        @. st.sqrtmv = sqrt(max(st.v, 0))
+        @. st.sqrtmv = _sqrtpos(st.v)   # zero derivative at v <= 0, not Inf * 0 (ForwardDiff)
         @. st.logpathValues += lndrift - 0.5 * st.sqrtmv^2 * h + st.sqrtmv * (u1 * common.ρBar + u2 * model.ρ)
         @. st.v += model.κ * (model.θ - st.sqrtmv^2) * h + model.σ * st.sqrtmv * u2
     end
@@ -2448,7 +1767,7 @@ function step!(
         st.logpathValues[j] += lndrift +
                                ρ / σ * (vnew - vold - κ * θ * h) +
                                (κ * ρ / σ - 1 / 2) * vIntegral * h +
-                               ρBar * sqrt(vIntegral) * st.z1[j] + mcorr
+                               ρBar * _sqrtpos(vIntegral) * st.z1[j] + mcorr
         st.v[j] = vnew
     end
     return nothing
@@ -2501,7 +1820,9 @@ function step!(
 
     @. st.vTmp = (st.v * ekdth + c2) / σ2
     @inbounds for j in eachindex(st.vTmp)
-        st.yr[j] = st.vTmp[j] > 1.896 * h ? dvss2_case1(st.vTmp[j], st.u2[j], h) : dvss2_case2(st.vTmp[j], st.u2[j], h)
+        y, q = dvss2p(st.vTmp[j], st.u2[j], h)
+        st.yr[j] = y
+        st.lw[j] *= scoreFactor(q)
     end
     @. st.logpathValues =
         lndrift +
@@ -2829,9 +2150,6 @@ function simulateSchemeParallel(
     )
 end#=== LV ==#
 
-
-
-
 import AQFED.TermStructure:
     LocalVolatilityModel, VarianceSurfaceBySection, localVarianceByLogmoneyness, discountFactor, logForward
 
@@ -2885,7 +2203,7 @@ function simulateIter(
     end
 
     lnspot = log(spot)
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     if isRestart
         skipTo!(rng, start)
@@ -2975,7 +2293,7 @@ function simulateScheme(
     end
 
     lnspot = log(spot)
-    lnf = map(t -> logForward(model, lnspot, t), genTimes)
+    lnf = T[logForward(model, lnspot, t) for t in genTimes]   # in the model's number type (ForwardDiff)
 
     # State
     logpath = fill(lnf[1], nSim)

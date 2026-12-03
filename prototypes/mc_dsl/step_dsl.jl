@@ -31,62 +31,24 @@ ind(::Digital, x) = x >= 0 ? 1.0 : 0.0
 # smooth version, same limit as eps goes to 0
 ind(c::Logistic, x) = 1 / (1 + exp(-x / c.eps))
 
-# ---- model: Ho-Lee short rate, stock correlated, parametric in the number type ----
+# ---- model: the Ho-Lee model of the payoff library (one implementation, see payoff_lib.jl) ----
+isdefined(Main, :PayoffLib) || Base.include(Main, joinpath(@__DIR__, "payoff_lib.jl"))
+const PLib = Main.PayoffLib
+const HoLeeModel = PLib.Model            # the type of the Ho-Lee model
+HoLee(args...) = PLib.HoLee(args...)    # HoLee(spot, sigmaS, rho, r0, sigmaR)
 
-struct HoLee{T}
-    spot::T
-    sigmaS::T
-    rho::T
-    r0::T
-    sigmaR::T
-end
-
-HoLee(spot, sigmaS, rho, r0, sigmaR) = HoLee(promote(spot, sigmaS, rho, r0, sigmaR)...)
-
-# Scenario of path p on the timeline ds: log spot, W and ∫W at each date. Normals Z[p,g,1:3].
-function scenario(m::HoLee, ds::AbstractVector{Float64}, Z::Array{Float64,3}, p::Int)
-    T = typeof(m.spot)
+# Scalar interface for one path: the payoff library works on blocks, so the path is a block of one row.
+function scenario(m::HoLeeModel, ds::AbstractVector{Float64}, Z::Array{Float64,3}, p::Int)
     ng = length(ds)
-    logS = Vector{T}(undef, ng)
-    W = Vector{T}(undef, ng)
-    IW = Vector{T}(undef, ng)
-    s = m.sigmaR
-    sig = m.sigmaS
-    rho = m.rho
-    rp = sqrt(1 - rho^2)
-    tp = 0.0
-    Wc = zero(T)
-    IWc = zero(T)
-    Sc = log(m.spot)
-    for g in 1:ng
-        t1 = ds[g]
-        if t1 > tp
-            dt = t1 - tp
-            sdt = sqrt(dt)
-            z1 = Z[p, g, 1]
-            z2 = Z[p, g, 2]
-            z3 = Z[p, g, 3]
-            dW = sdt * z1
-            dIW = Wc * dt + dt * sdt * (z1 / 2 + z2 / sqrt(12))
-            dWs = rho * dW + rp * sdt * z3
-            Sc = Sc + m.r0 * dt + s^2 * (t1^3 - tp^3) / 6 + s * dIW - sig^2 * dt / 2 + sig * dWs
-            Wc = Wc + dW
-            IWc = IWc + dIW
-            tp = t1
-        end
-        logS[g] = Sc
-        W[g] = Wc
-        IW[g] = IWc
-    end
-    return logS, W, IW
+    logS = zeros(1, ng, 1)
+    W = zeros(1, ng)
+    IW = zeros(1, ng)
+    PLib.runGaussian!(logS, W, IW, m, ds, reshape(Z[p:p, :, :], 1, ng, 3))
+    return vec(logS[1, :, 1]), vec(W[1, :]), vec(IW[1, :])
 end
 
-# P(t,T)/B(t) given the state (W, ∫W) at t
-function dfTo(m::HoLee, t::Real, W, IW, T::Real)
-    s = m.sigmaR
-    tau = T - t
-    exp(-tau * (m.r0 + s^2 * t^2 / 2 + s * W) - s^2 * t * tau^2 / 2 - (m.r0 * t + s^2 * t^3 / 6 + s * IW))
-end
+dfTo(m::HoLeeModel, t::Real, W, IW, T::Real) = PLib.dfTo(m, t, W, IW, T)
+normals(ng::Int, nPaths::Int, seed::Integer) = PLib.normals(ng, 3, nPaths, seed)
 
 # ---- schedules, rules, products ----
 
@@ -119,10 +81,10 @@ function compile(prod::Product)
     return ds, entries
 end
 
-function pathPayoff(cfg, prod::Product, entries, model::HoLee, ds, Z, p::Int)
+function pathPayoff(cfg, prod::Product, entries, model::HoLeeModel, ds, Z, p::Int)
     logS, W, IW = scenario(model, ds, Z, p)
-    st = prod.init(zero(model.spot))
-    pv = zero(model.spot)
+    st = prod.init(zero(model.spots[1]))
+    pv = zero(model.spots[1])
     for e in entries
         S = exp(logS[e.g])
         w = W[e.g]
@@ -152,13 +114,13 @@ function normals(ng::Int, nPaths::Int, seed::Integer)
     return Z
 end
 
-function pathPayoffs(cfg, prod::Product, model::HoLee, nPaths::Integer; seed::Integer=1234)
+function pathPayoffs(cfg, prod::Product, model::HoLeeModel, nPaths::Integer; seed::Integer=1234)
     ds, entries = compile(prod)
     Z = normals(length(ds), nPaths, seed)
     return [pathPayoff(cfg, prod, entries, model, ds, Z, p) for p in 1:nPaths]
 end
 
-function price(cfg, prod::Product, model::HoLee, nPaths::Integer; seed::Integer=1234)
+function price(cfg, prod::Product, model::HoLeeModel, nPaths::Integer; seed::Integer=1234)
     pvs = pathPayoffs(cfg, prod, model, nPaths; seed=seed)
     return mean(pvs), std(pvs) / sqrt(nPaths), pvs
 end

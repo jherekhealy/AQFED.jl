@@ -87,6 +87,7 @@ end
 
 
 
+# Price of a vanilla option under the term-structure Black model, by the Gaussian generator of pathgen.jl (exact).
 function simulate(
     rng,
     model::TSBlackModel{S},
@@ -98,45 +99,11 @@ function simulate(
 ) where {S}
     specTimes = specificTimes(payoff)
     tte = specTimes[end]
-    genTimes = pathgenTimes(model, specTimes, tte)
-
-    local bb, cache
-    if withBB
-        cacheSize = ceil(Int, log2(length(genTimes))) * 4
-        bb = BrownianBridgeConstruction(genTimes[2:end])
-        cache = BBCache{Int,Vector{Float64}}(cacheSize)
-    end
-    logpathValues = Vector{Float64}(undef, nSim)
-    z  = Vector{Float64}(undef, nSim)
-    pathValues = Vector{Float64}(undef, nSim)
-    local payoffValues
-
-    t0 = genTimes[1]
-    lnspot = log(spot)
-    lnf0 = logForward(model, lnspot, t0)
-    logpathValues .= lnf0
-    for (dim, t1) in enumerate(genTimes[2:end])
-        h = t1 - t0
-        sqrth = sqrt(h)
-        if withBB
-            transformByDim!(bb, rng, start, dim, z, cache)
-        else
-            skipTo!(rng, dim, start, length(z))
-            nextn!(rng, dim, z)
-            @. z *= sqrth
-        end
-        volSq = (varianceByLogmoneyness(model.surface, 0.0, t1)*t1 - varianceByLogmoneyness(model.surface, 0.0, t0)*t0)/h
-        vol = sqrt(volSq)
-        lnf1 = logForward(model, lnspot, t1)
-        @. logpathValues += z * vol - 0.5 * volSq * h + lnf1 - lnf0        
-        if t1 == tte
-            df = discountFactor(model, t1)
-            @. pathValues = exp(logpathValues)
-            payoffValues = map(x -> evaluatePayoff(payoff, x, df), pathValues)
-        end
-        t0 = t1
-        lnf0 = lnf1
-    end
+    df = discountFactor(model, tte)
+    g = gaussianPathGen([model], [spot], ones(1, 1), [tte]; withBB = withBB)
+    buf = pathBuffer(g, nSim)
+    fillPaths!(buf, g, pathWorkspace(g), rng, start, nSim)
+    payoffValues = [evaluatePayoff(payoff, buf.S[p, 1, 1], df) for p in 1:nSim]
     payoffMean = mean(payoffValues)
     return payoffMean, stdm(payoffValues, payoffMean) / sqrt(length(payoffValues))
 end
