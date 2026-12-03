@@ -1,10 +1,11 @@
 # The DSL pricer of the cliquet calibration against the library pricer: same paths, so the same prices and
 # derivatives; their speed; a calibration with each.
-include(joinpath(@__DIR__, "cliquet_calibration_dsl.jl"))
+module PayoffCliquetTest
+include(joinpath(@__DIR__, "payoff_setup.jl"))
 import AQFED.VolatilityModels as VM
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 import CharFuncPricing: HestonParams
-using Test, ForwardDiff
+import ForwardDiff
 
 model = HestonModel(HestonParams(0.04, 3.0, 0.04, -0.7, 1.0), ConstantRateCurve(0.0), ConstantRateCurve(0.0))
 specTimes = collect(range(1.0 / 12, 1.0, length=12))
@@ -50,3 +51,4 @@ end
     @test abs(cl.σ - cd.σ) < 1e-10 && abs(cl.ρ - cd.ρ) < 1e-10
     @test abs(cd.σ - 1.0) < 0.02 && abs(cd.ρ + 0.7) < 0.01
 end
+end # module

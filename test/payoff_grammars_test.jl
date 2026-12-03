@@ -1,9 +1,9 @@
 # Migration check: every product of PathLib (per-path grammar) against its payoff_lib version (broadcast rules),
 # path by path, on the same block of paths (Digital indicator). The two grammars must give the same cash flows.
-include(joinpath(@__DIR__, "book.jl"))
-import .PathLib as NL
+module PayoffGrammarsTest
+include(joinpath(@__DIR__, "payoff_setup.jl"))
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
-using Test
+using AQFED.PayoffLib: flat
 
 const mo = collect(1:24) ./ 12
 const qu = collect(3:3:24) ./ 12
@@ -62,7 +62,7 @@ function compare(pairs, src)
     src = src(ds)
     rows = 4096
     buf = newBlock(src, length(ds), rows)
-    fill!(buf, src, ds, 0, rows, rows; seed=7, qmc=true)
+    fillBook!(buf, src, ds, 0, rows, rows; seed=7, qmc=true)
     out = []
     for k in eachindex(pairs)
         po = evalAny(PL.Digital(), old.prods[k], old.entries[k], src, buf, rows)
@@ -90,3 +90,4 @@ lvModels = [flat(0.2, r, 0.0, 100.0), flat(0.25, r, 0.0, 100.0), flat(0.3, r, 0.
         end
     end
 end
+end # module

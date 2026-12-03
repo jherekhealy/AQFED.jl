@@ -1,10 +1,9 @@
 # Bermudan in the per-path grammar (PathLib.priceBermudan) against the payoff_lib pricer on the same paths, and
 # checks of early exercise combined with path-dependent rules.
-include(joinpath(@__DIR__, "book.jl"))
-import .PathLib as NL
-import .PathLib: bermudan, exercise, on, set, pay, above
+module PayoffBermudanTest
+include(joinpath(@__DIR__, "payoff_setup.jl"))
+import AQFED.PathLib: bermudan, exercise, on, set, pay, above
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
-using Test
 
 n = 40_000
 gm = PL.assetModel([100.0, 90.0], [0.2, 0.25], 0.03, 0.01, [1.0 0.5 0.3; 0.5 1.0 0.4; 0.3 0.4 1.0])
@@ -97,7 +96,7 @@ end
     # the Bermudan prices on the second half of the paths: compare on the same half
     pv = zeros(n)
     buf = newBlock(hg, length(bookE.ds), n)
-    fill!(buf, hg, bookE.ds, 0, n, n; seed=1234, qmc=true)
+    fillBook!(buf, hg, bookE.ds, 0, n, n; seed=1234, qmc=true)
     pvE = NL.evalBlock(PL.Digital(), european, bookE.entries[1], hg, buf, n)
     eHalf = sum(pvE[n÷2+1:end]) / (n - n ÷ 2)
     println("knock-out put, one exercise date: Bermudan ", b1[1], "  European on the same half ", eHalf)
@@ -125,7 +124,7 @@ end
     bookH = Book([held])
     hq = hestonGen(hm, 100.0, exD)
     bufH = newBlock(hq, length(bookH.ds), n)
-    fill!(bufH, hq, bookH.ds, 0, n, n; seed=1234, qmc=true)
+    fillBook!(bufH, hq, bookH.ds, 0, n, n; seed=1234, qmc=true)
     pvH = NL.evalBlock(PL.Digital(), held, bookH.entries[1], hq, bufH, n)
     heldHalf = sum(pvH[n÷2+1:end]) / (n - n ÷ 2)
     bn = NL.priceBermudan(PL.Digital(), note, hestonGen(hm, 100.0, exD), n; qmc=true)
@@ -161,3 +160,4 @@ end
     @test occursin("sets S0 to a Float64, but the field is a Tuple", msg(bad2))
     @test occursin("a rule ends with set(...), pay(...), terminate(...)", msg(bad3))
 end
+end # module

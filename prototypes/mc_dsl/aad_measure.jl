@@ -1,7 +1,6 @@
 # Gradient cost on one pricer: price, central bumps, ForwardDiff (forward mode) and Enzyme (reverse mode).
 # Single thread, Ho-Lee basket call (a product Enzyme can differentiate), five parameters. Times are minimum over runs.
-include(joinpath(@__DIR__, "payoff_lib.jl"))
-import .PayoffLib as PL
+include(joinpath(@__DIR__, "setup.jl"))
 import .PayoffLib: on, set, pay, above, @rule
 using Enzyme, ForwardDiff
 

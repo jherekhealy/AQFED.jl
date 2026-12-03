@@ -1,6 +1,6 @@
 # Pathwise ForwardDiff gradients of the cliquet book against central finite differences, per variance scheme.
 # Parameters: σ = 1, κ = 3, θ = 0.04, Feller violated (σ^2 > 4κθ).
-include(joinpath(@__DIR__, "cliquet_calibration_dsl.jl"))
+include(joinpath(@__DIR__, "setup.jl"))
 import AQFED.VolatilityModels as VM
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 import CharFuncPricing: HestonParams

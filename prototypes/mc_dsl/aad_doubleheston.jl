@@ -1,8 +1,7 @@
 # Gradient cost for a double Heston autocall: price, central bumps, ForwardDiff (forward mode) and Enzyme (reverse).
 # Ten parameters (two Heston factors), Logistic payoff so the gradient is defined, one thread, common random numbers.
 # The price is computed by an AQFED path generator that is generic in the number type (src/mc/hestonpaths.jl).
-include(joinpath(@__DIR__, "payoff_lib.jl"))
-import .PayoffLib as PL
+include(joinpath(@__DIR__, "setup.jl"))
 import AQFED
 import AQFED.MonteCarlo as MC
 import AQFED.TermStructure: ConstantRateCurve, HestonParams, DoubleHestonParams, DoubleHestonModel, Curve, discountFactor

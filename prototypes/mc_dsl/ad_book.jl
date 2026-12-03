@@ -3,8 +3,7 @@
 # number type of θ so ForwardDiff and Enzyme see the whole computation. Fixed normals Z (Const for AD).
 # Self-scheduled blocks; each worker accumulates its gradient in its own shadow. The block size goes from 4096 down
 # to 1: block 1 is the per-path adjoint (one reverse sweep per path, a tape that fits in cache).
-include(joinpath(@__DIR__, "book.jl"))
-import .PathLib as NL
+include(joinpath(@__DIR__, "setup.jl"))
 import ForwardDiff, Enzyme
 
 struct GBMAD{T}

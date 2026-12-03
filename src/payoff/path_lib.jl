@@ -857,6 +857,7 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
     validateBook(book, src)
     pvs = [Vector{Float64}(undef, n) for _ in 1:K]
     allK = 1:K
+    BufT = typeof(newBlock(src, ng, 1))                 # buffer type of the source (PathBlock, GenBlock)
     nBuffers = 0
     if design == :static
         nBuffers = nT
@@ -884,11 +885,11 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
         G = min(groups, K)
         grp = [((g-1)*K÷G+1):(g*K÷G) for g in 1:G]
         nBuffers = 2 * nT
-        free = Channel{PL.PathBlock}(nBuffers)
+        free = Channel{BufT}(nBuffers)
         for _ in 1:nBuffers
             put!(free, newBlock(src, ng, block))
         end
-        work = Channel{Tuple{Int,PL.PathBlock,Int}}(nBuffers * G)
+        work = Channel{Tuple{Int,BufT,Int}}(nBuffers * G)
         left = Dict{UInt,Threads.Atomic{Int}}()          # groups still to evaluate, per buffer
         lk = ReentrantLock()
         tryTake(ch) = lock(lk) do
@@ -944,8 +945,8 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
         P = clamp(round(Int, nT * tg / (tg + te)), 1, nT - 1)
         Q = nT - P
         nBuffers = nT + 1
-        free = Channel{PL.PathBlock}(nBuffers)
-        full = Channel{Tuple{Int,PL.PathBlock}}(nBuffers)
+        free = Channel{BufT}(nBuffers)
+        full = Channel{Tuple{Int,BufT}}(nBuffers)
         for _ in 1:nBuffers
             put!(free, newBlock(src, ng, block))
         end
@@ -974,7 +975,7 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
         wait(closer)
     elseif design == :store
         nBuffers = nb
-        bufs = Vector{PL.PathBlock}(undef, nb)
+        bufs = Vector{BufT}(undef, nb)
         Threads.@threads :dynamic for b in 1:nb
             bufs[b] = newBlock(src, ng, block)
             s, rows = blockRange(b, block, n)

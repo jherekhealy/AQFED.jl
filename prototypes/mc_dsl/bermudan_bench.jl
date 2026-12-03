@@ -1,4 +1,4 @@
-include(joinpath(@__DIR__, "heston_adapter.jl"))
+include(joinpath(@__DIR__, "setup.jl"))
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 exD = [0.25, 0.5, 0.75, 1.0]
 hm = HestonModel(0.04, 1.5, 0.04, -0.7, 0.5, ConstantRateCurve(0.03), ConstantRateCurve(0.03))

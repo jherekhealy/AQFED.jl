@@ -1,10 +1,9 @@
 # The library path generators (AQFED.MonteCarlo.PathGen) as DSL sources: every family against the characteristic
 # function, stochastic rates, early exercise, statistics and gradients.
-include(joinpath(@__DIR__, "book.jl"))
-import .PathLib as NL
-import .PathLib: on, set, pay, bermudan, exercise
+module PayoffGeneratorsTest
+include(joinpath(@__DIR__, "payoff_setup.jl"))
+import AQFED.PathLib: on, set, pay, bermudan, exercise
 import AQFED.TermStructure: HestonModel, ConstantRateCurve, LocalVolatilityModel, SVISection, VarianceSurfaceBySection, discountFactor
-using Test
 
 n = 2^15
 hm = HestonModel(0.04, 1.5, 0.04, -0.7, 0.5, ConstantRateCurve(0.03), ConstantRateCurve(0.01))
@@ -74,6 +73,16 @@ end
     @test conv[1].samples[end] == 2^16 && length(conv[1].samples) > 3
 end
 
+@testset "Book designs on a library generator" begin
+    # every parallel design gives the same prices on the same paths (the buffers are those of the generator)
+    g = hestonGen(hm, 100.0, single.ds)
+    ref, _ = priceBook(single, g, 2^13; design=:static, block=1024)
+    for design in (:dynamic, :twolevel, :pipeline, :store)
+        v, _ = priceBook(single, g, 2^13; design=design, block=1024)
+        @test maximum(abs.(v .- ref)) == 0
+    end
+end
+
 @testset "Bermudan on library generators" begin
     exD = [0.25, 0.5, 0.75, 1.0]
     berm = bermudan(exercise=exercise(exD) do st, m
@@ -119,6 +128,8 @@ end
         # Heston: full truncation has a kink where the variance reaches 0, which a central difference crosses
         tol = startswith(name, "Heston") ? max.(1e-4 .* max.(abs.(gF), 1.0), 0.2 .* se) : 1e-4 .* max.(abs.(gF), 1.0)
         @test all(abs.(gF .- fd) .<= tol)
+        # reverse mode needs `using Enzyme` (package extension)
+        Base.get_extension(AQFED, :AQFEDEnzymeExt) === nothing && continue
         try
             vR, gR, _ = bookGradient(mk, θ, bk, nn; mode=:reverse, cfg=cfg)
             println("  Enzyme      ", round.(gR, sigdigits=6), "   |Enzyme - ForwardDiff| ", maximum(abs.(gR .- gF)))
@@ -129,3 +140,4 @@ end
         end
     end
 end
+end # module

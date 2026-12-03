@@ -1,6 +1,6 @@
 # Per-worker finish times and block counts for the self-scheduled pricer. A balanced run has all workers finishing
 # together. On mixed performance and efficiency cores the faster workers take more blocks.
-include(joinpath(@__DIR__, "heston_adapter.jl"))
+include(joinpath(@__DIR__, "setup.jl"))
 using Statistics
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 

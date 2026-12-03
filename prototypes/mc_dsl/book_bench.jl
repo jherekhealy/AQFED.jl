@@ -1,6 +1,6 @@
 # Many payoffs on shared paths: the parallel designs of book.jl compared on four model/book pairs.
 # Every design must give the same prices (same paths, block by block). Times are the minimum of a few runs.
-include(joinpath(@__DIR__, "book.jl"))
+include(joinpath(@__DIR__, "setup.jl"))
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 
 const N = parse(Int, get(ENV, "NPATHS", "262144"))
