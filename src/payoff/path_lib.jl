@@ -20,6 +20,9 @@
 # No dots are needed except for elementwise operations on two tuples (weights .* m.Ss).
 #
 # For AD: do not branch on path values (use above), and pass the parameters to differentiate as model inputs.
+#
+# After the start date: seasoned(prod, τ, fixings) replays the past on the fixings and gives the product to price on a
+# generator started at τ (see the section on seasoned products).
 module PathLib
 
 import ..PayoffLib as PL
@@ -29,7 +32,7 @@ using Statistics
 import Random: seed!
 import AQFED.Random: AbstractRNGSeq, Chacha8SIMD, ScrambledSobolSeq, Owen, ScramblingRngAdapter
 import AQFED.MonteCarlo as MC
-export Product, on, set, pay, terminate, above, anyBelow, allAbove, between, poly, bermudan, exercise
+export Product, on, set, pay, terminate, above, anyBelow, allAbove, between, poly, bermudan, exercise, seasoned
 
 # ---- rules and products ----
 
@@ -338,6 +341,110 @@ function priceBermudan(cfg, bd::Bermudan, src, nPaths::Integer; seed::Integer=12
         block=Int(block), nT=Int(nW), regMethod=regMethod, useAllPaths=useAllPaths, isTsitsiklisVanRoy=isTsitsiklisVanRoy,
         estimator=estimator)
     return mu, se
+end
+
+# ---- seasoned products: pricing after the start date ----
+#
+#   seasoned(prod, τ, fixings)      prod written on its own clock (start date 0), valued at time τ after the start
+#
+# fixings maps the past dates of the product (in its clock) to the closing spots (a number, or a vector for several
+# assets); fixings[0.0] is S(0), the fixing of the start date. A date at τ is past when it has a fixing, otherwise
+# it is simulated from today's spot. The result is an ordinary product (or Bermudan) on the simulation clock, priced
+# by every pricer of the module on a generator started at τ (today's spots, the curves from today):
+#   1. the rules run once on the past dates with the fixings: this gives the state at τ, the survival weight w(τ) and
+#      the payments decided in the past but paid after τ (payments up to τ are cash already received);
+#   2. a first rule at simulation time 0 pays those pending payments and sets the survival weight w(τ) (when there
+#      are pending payments or w(τ) < 1);
+#   3. the other rules keep their future dates, shifted by -τ. They see the product clock: m.t, m.payDate and their
+#      pay dates are in product time, m.k is the position in the original schedule, and m.S0 is the fixing S(0).
+# The past of a Bermudan is replayed without exercise (a live Bermudan was not exercised). A rule that reads m.aux
+# on a past date fails: the auxiliary states (the Heston variance) of the past are not observed.
+
+# a rule (or an exercise clause) of the product clock, run on the simulation clock
+struct ClockShift{F,N}
+    f::F
+    τ::Float64
+    koff::Int                     # dates of the rule's schedule already past
+    S0s::NTuple{N,Float64}        # the fixings of the start date
+end
+@inline function _productMarket(m::PathMarket, s::ClockShift)
+    T = typeof(m.Ss[1])
+    PathMarket(m.cfg, m.Ss, map(x -> convert(T, x), s.S0s), m.t + s.τ, m.payDate + s.τ, m.aux, m.k + s.koff, m.isLast)
+end
+@inline _simDate(x, τ) = x
+@inline _simDate(x::PL.PayEffect, τ) = PL.PayEffect(x.date - τ, x.amount)
+@inline (s::ClockShift)(st, m) = map(x -> _simDate(x, s.τ), effects(s.f(st, _productMarket(m, s))))
+struct ExerciseShift{F,N}
+    c::ClockShift{F,N}
+end
+@inline (s::ExerciseShift)(st, m) = s.c.f(st, _productMarket(m, s.c))
+
+_spots(x::Real) = (Float64(x),)
+_spots(x) = Tuple(Float64.(x))
+
+_isPast(t, τ, fixings) = t < τ || (t == τ && haskey(fixings, t))
+
+# The rules run on the fixings of the past dates: (state, survival weight, pending payments (date, amount)).
+function _replay(prod::Product, entries, τ, fixings, S0s)
+    st = initState(prod.state, PathMarket(Digital(), S0s, S0s, 0.0, 0.0), Float64)
+    w = 1.0
+    pending = Tuple{Float64,Float64}[]
+    nr = length(prod.rules)
+    for e in entries
+        _isPast(e.t, τ, fixings) || break
+        e.k > nr && continue                                # past exercise dates of a Bermudan: not exercised
+        iszero(w) && break
+        haskey(fixings, e.t) || error("no fixing for the past date $(e.t)")
+        Ss = _spots(fixings[e.t])
+        length(Ss) == length(S0s) || error("the fixing of $(e.t) has $(length(Ss)) spots, the start date $(length(S0s))")
+        m = PathMarket(Digital(), Ss, S0s, e, ())
+        fx = try
+            effects(prod.rules[e.k].f(st, m))
+        catch err
+            error("rule $(e.k) fails on the past date $(e.t): ", sprint(showerror, err))
+        end
+        st = merge(st, map(v -> convertField(v, Float64), _setsOf((;), fx)))
+        for x in fx
+            x isa PL.PayEffect && x.date > τ && push!(pending, (x.date, w * Float64(x.amount)))
+        end
+        w = Float64(_survive(w, fx))
+    end
+    return st, w, pending
+end
+
+# the future of the rules, on the simulation clock, after the first rule (pending payments and survival weight)
+function _futureRules(rules, τ, fixings, S0s, pending, w)
+    pays = Tuple(PL.pay(d - τ, a) for (d, a) in pending)
+    first = on(0.0) do st, m
+        (pays..., terminate(1 - w))
+    end
+    future = PRule[]
+    for r in rules
+        keep = findall(t -> !_isPast(t, τ, fixings), r.dates)
+        isempty(keep) && continue
+        push!(future, PRule(r.dates[keep] .- τ, r.lag, ClockShift(r.f, Float64(τ), keep[1] - 1, S0s)))
+    end
+    # the first rule only when the past left a payment or a partial survival (so the grid is unchanged otherwise)
+    return isempty(pending) && w == 1 ? Tuple(future) : (first, future...)
+end
+
+function seasoned(prod::Product, τ::Real, fixings::AbstractDict)
+    haskey(fixings, 0.0) || error("fixings[0.0], the fixing of the start date, is missing")
+    S0s = _spots(fixings[0.0])
+    _, entries = compileProduct(prod)
+    st, w, pending = _replay(prod, entries, τ, fixings, S0s)
+    return Product(st, _futureRules(prod.rules, τ, fixings, S0s, pending, w))
+end
+
+function seasoned(bd::Bermudan, τ::Real, fixings::AbstractDict)
+    haskey(fixings, 0.0) || error("fixings[0.0], the fixing of the start date, is missing")
+    S0s = _spots(fixings[0.0])
+    _, entries = compileProduct(bd)
+    st, w, pending = _replay(bd.prod, entries, τ, fixings, S0s)
+    keep = findall(t -> !_isPast(t, τ, fixings), bd.ex.dates)
+    isempty(keep) && error("no exercise date after the valuation time $τ")
+    ex = Exercise(bd.ex.dates[keep] .- τ, ExerciseShift(ClockShift(bd.ex.f, Float64(τ), keep[1] - 1, S0s)))
+    return Bermudan(Product(st, _futureRules(bd.prod.rules, τ, fixings, S0s, pending, w)), ex)
 end
 
 # Bermudan call or put on the basket sum_i w_i S_i, cubic regression on the basket over the strike.
