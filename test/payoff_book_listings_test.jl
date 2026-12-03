@@ -5,15 +5,15 @@ include(joinpath(@__DIR__, "payoff_setup.jl"))
 using AQFED.PathLib: Product, on, set, pay, terminate, above, anyBelow
 
 autocall = let
-K, C = 1.0, 0.05
-start_date, autocall_dates, maturity_date = 0.0, [0.25, 0.5, 0.75], 1.0
+start_date, autocall_dates, maturity_date = 0.0, [1.0, 2.0, 3.0, 4.0, 5.0], 5.0
+K, C = 1.0, [1.0575, 1.115, 1.1725, 1.23, 1.2875]
 autocall = Product(rules=[
     on(start_date) do st, m
         pay(m.payDate, -1.0)
     end,
-    on(autocall_dates) do st, m
+    on(autocall_dates; lag=2/365) do st, m
         called = above(m, m.perf, K)
-        pay(m.payDate, C * called), terminate(called)
+        pay(m.payDate, C[m.k] * called), terminate(called)
     end,
     on(maturity_date) do st, m
         pay(m.payDate, 1.0)
@@ -60,7 +60,31 @@ cliquet = Product(state=(S_prev=m -> m.S0, total=0.0), rules=[
         pay(m.payDate, N * max(total - Kc, R_floor))
     end])
 
-lib = [NL.autocall(obs=[0.25, 0.5, 0.75, 1.0], coupon=0.05, barrier=1.0),
+# reference autocall of the termsheet: redemption C_k on the first date k with S >= S(0) (maturity included), paid
+# two days later, else 100% at maturity, -100% at the start
+refAutocall = Product(state=(alive=1.0,), rules=[
+    on(0.0) do st, m
+        pay(m.payDate, -1.0)
+    end,
+    on(1.0; lag=2/365) do st, m
+        c = st.alive * above(m, m.perf, 1.0); set(alive = st.alive - c), pay(m.payDate, 1.0575 * c)
+    end,
+    on(2.0; lag=2/365) do st, m
+        c = st.alive * above(m, m.perf, 1.0); set(alive = st.alive - c), pay(m.payDate, 1.115 * c)
+    end,
+    on(3.0; lag=2/365) do st, m
+        c = st.alive * above(m, m.perf, 1.0); set(alive = st.alive - c), pay(m.payDate, 1.1725 * c)
+    end,
+    on(4.0; lag=2/365) do st, m
+        c = st.alive * above(m, m.perf, 1.0); set(alive = st.alive - c), pay(m.payDate, 1.23 * c)
+    end,
+    on(5.0; lag=2/365) do st, m
+        c = st.alive * above(m, m.perf, 1.0); set(alive = st.alive - c), pay(m.payDate, 1.2875 * c)
+    end,
+    on(5.0) do st, m
+        pay(m.payDate, st.alive)
+    end])
+lib = [refAutocall,
     NL.accumulator(times=accrual_dates, periodic=payment_dates, strike=100.0, barrier=110.0, lag=0.0),
     NL.altiplano(obs=observation_dates, payDates=[0.5, 1.0], n=3, L=0.8, Y=0.05, T=1.0),
     NL.cliquet(obs=obs_c, localCap=0.05, localFloor=-0.05, cap=0.4, floor=0.0, strike=0.0)]
