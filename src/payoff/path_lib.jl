@@ -25,14 +25,36 @@
 # generator started at τ (see the section on seasoned products).
 module PathLib
 
-import ..PayoffLib as PL
-import ..PayoffLib: set, pay, Digital, Logistic
 import ForwardDiff
 using Statistics
 import Random: seed!
-import AQFED.Random: AbstractRNGSeq, Chacha8SIMD, ScrambledSobolSeq, Owen, ScramblingRngAdapter
+import AQFED.Random: AbstractRNGSeq, Chacha8SIMD, ScrambledSobolSeq, Owen, ScramblingRngAdapter, Blabla8
+import AQFED.TermStructure: HestonModel, DoubleHestonModel, LocalVolatilityModel
 import AQFED.MonteCarlo as MC
 export Product, on, set, pay, terminate, above, anyBelow, allAbove, between, poly, bermudan, exercise, seasoned
+export Digital, Logistic
+
+# ---- run options: digital or smoothed indicators ----
+
+struct Digital end
+struct Logistic
+    eps::Float64
+end
+indicator(::Digital, x) = x >= 0 ? 1.0 : 0.0
+# Overflow-safe logistic: exp is only taken of a non-positive argument, so AD never sees Inf/Inf
+indicator(c::Logistic, x) = x >= 0 ? inv(1 + exp(-x / c.eps)) : (e = exp(x / c.eps); e / (1 + e))
+
+# ---- effects of a rule: new state values and payments (terminate is below) ----
+
+struct SetEffect{V}
+    vals::V
+end
+set(; kw...) = SetEffect((; kw...))
+struct PayEffect{A}
+    date::Float64
+    amount::A
+end
+pay(date::Real, amount) = PayEffect(Float64(date), amount)
 
 # ---- rules and products ----
 
@@ -94,7 +116,7 @@ end
 # The smoothing is relative to the level b: Logistic(0.005) smooths over 0.5% of b, so a barrier gives the same
 # price written in spot units (above(m, m.S, B * m.S0)) or in performance units (above(m, m.perf, B)).
 # A zero level is smoothed in absolute units. With Digital the scale changes nothing.
-above(m::PathMarket, a, b) = PL.indicator(m.cfg, (a - b) / _level(b))
+above(m::PathMarket, a, b) = indicator(m.cfg, (a - b) / _level(b))
 _level(b) = iszero(b) ? one(b) : abs(b)
 anyBelow(m::PathMarket, x::Tuple, b) = 1 - prod(map(xi -> 1 - above(m, b, xi), x))
 allAbove(m::PathMarket, x::Tuple, b) = prod(map(xi -> above(m, xi, b), x))
@@ -117,10 +139,10 @@ effects(out::Tuple) = out
 effects(out) = (out,)
 
 _setsOf(acc, ::Tuple{}) = acc
-_setsOf(acc, t::Tuple) = _setsOf(first(t) isa PL.SetEffect ? merge(acc, first(t).vals) : acc, Base.tail(t))
+_setsOf(acc, t::Tuple) = _setsOf(first(t) isa SetEffect ? merge(acc, first(t).vals) : acc, Base.tail(t))
 
 _paid(acc, w, ::Tuple{}, model, t, W, IW, gi) = acc
-_paid(acc, w, t::Tuple, model, tm, W, IW, gi) = _paid(first(t) isa PL.PayEffect ?
+_paid(acc, w, t::Tuple, model, tm, W, IW, gi) = _paid(first(t) isa PayEffect ?
     acc + w * first(t).amount * dfTo(model, tm, W, IW, first(t).date, gi) : acc, w, Base.tail(t), model, tm, W, IW, gi)
 
 _survive(w, ::Tuple{}) = w
@@ -155,9 +177,9 @@ function validate(rules::Tuple, state::NamedTuple, spots; aux=())
             error("rule $k (first date $(r.dates[1])) fails on a trial path: ", sprint(showerror, err))
         end
         for x in effects(out)
-            x isa Union{PL.SetEffect,PL.PayEffect,TerminateEffect} ||
+            x isa Union{SetEffect,PayEffect,TerminateEffect} ||
                 error("rule $k returns a $(typeof(x)); a rule ends with set(...), pay(...), terminate(...) or a tuple of them")
-            x isa PL.PayEffect && !(x.amount isa Real) && error("rule $k pays a $(typeof(x.amount)), not a number")
+            x isa PayEffect && !(x.amount isa Real) && error("rule $k pays a $(typeof(x.amount)), not a number")
             x isa TerminateEffect && !(x.p isa Real) && error("rule $k terminates with a $(typeof(x.p)), not a number")
         end
         sets = _setsOf((;), effects(out))
@@ -174,10 +196,9 @@ validate(prod::Product, spots; aux=()) = validate(prod.rules, prod.state, spots;
 
 # ---- per-path engine ----
 
-# Discount factor from the model, as in payoff_lib (the Ho-Lee rate state W, IW, or a deterministic curve).
-dfTo(model, t, W, IW, T) = PL.dfTo(model, t, W, IW, T)
-# gi: index of the observation date t in the source's dates (a source may tabulate its discount factors there)
-dfTo(model, t, W, IW, T, gi) = dfTo(model, t, W, IW, T)
+# Discount factor from the generator at date t to the payment date T (W, IW the rate state of the path), gi the index
+# of t in the generator's dates (it may tabulate its discount factors there). The methods are with the generators.
+dfTo(model, t, W, IW, T, gi) = dfTo(model, t, W, IW, T)      # a source without tables
 
 # One rule on one path: the new state (same type as the old one), the discounted payments added to acc (scaled by
 # the survival weight w and by the likelihood ratio weight lw of the generator at this date), and the new survival weight.
@@ -219,16 +240,10 @@ function evalPaths!(pv::AbstractVector, cfg, prod::Product, entries, model, S, W
     return pv
 end
 
-# On a filled PathBlock of payoff_lib (any source: Gaussian, Heston, local volatility).
-# A block buffer for a source: payoff_lib's PathBlock, or (pathgen_source.jl) the buffer of a library generator.
-newBuffer(src, ng, block) = PL.PathBlock(block, ng, length(src.spots), src isa PL.Model ? length(src.spots) + 2 : 0;
-    nv=PL.auxWidth(src))
-
+# Values of the first rows of a filled block of a generator.
 function evalBlock(cfg, prod::Product, entries, model, buf, rows::Int)
-    S0s = Tuple(Float64.(model.spots))
     pv = Vector{Float64}(undef, rows)
-    return evalPaths!(pv, cfg, prod, entries, model, view(buf.S, 1:rows, :, :), view(buf.W, 1:rows, :),
-        view(buf.IW, 1:rows, :), S0s)
+    return blockValues!(pv, cfg, prod, entries, model, buf, rows)
 end
 
 # ---- early exercise (Longstaff-Schwartz) ----
@@ -327,7 +342,7 @@ function priceBermudan(cfg, bd::Bermudan, src, nPaths::Integer; seed::Integer=12
     regMethod=MC.NormalEquations(), useAllPaths::Bool=false, isTsitsiklisVanRoy::Bool=false,
     estimator::Symbol=(isTsitsiklisVanRoy ? :value : :policy))
     ds, entries = compileProduct(bd)
-    nv = PL.auxWidth(src)
+    nv = auxWidth(src)
     nb = validate(bd, src.spots; aux=ntuple(_ -> 1.0, nv))
     S0s = Tuple(Float64.(src.spots))
     st0 = initState(bd.prod.state, PathMarket(cfg, S0s, S0s, 0.0, 0.0), Float64)
@@ -335,7 +350,7 @@ function priceBermudan(cfg, bd::Bermudan, src, nPaths::Integer; seed::Integer=12
         Val(nv), st0, rule)
     mu, se = MC.simulateEarlyExercise(Int(nPaths), Int(nTrain), length(bd.ex.dates), nb;
         newBuffer=() -> newBuffer(src, length(ds), block),
-        fillBlock! = (buf, s, rows) -> PL.fillPaths!(buf, src, ds, s, rows; seed=seed, qmc=qmc, bridge=bridge, nTotal=nPaths),
+        fillBlock! = (buf, s, rows) -> fillPaths!(buf, src, ds, s, rows; seed=seed, qmc=qmc, bridge=bridge, nTotal=nPaths),
         trainPath! = (I, B, A, p, buf, r) -> run(I, B, A, p, buf, r, nothing),
         pricePath=(rule, buf, r) -> run(nothing, nothing, nothing, 0, buf, r, rule),
         block=Int(block), nT=Int(nW), regMethod=regMethod, useAllPaths=useAllPaths, isTsitsiklisVanRoy=isTsitsiklisVanRoy,
@@ -372,7 +387,7 @@ end
     PathMarket(m.cfg, m.Ss, map(x -> convert(T, x), s.S0s), m.t + s.τ, m.payDate + s.τ, m.aux, m.k + s.koff, m.isLast)
 end
 @inline _simDate(x, τ) = x
-@inline _simDate(x::PL.PayEffect, τ) = PL.PayEffect(x.date - τ, x.amount)
+@inline _simDate(x::PayEffect, τ) = PayEffect(x.date - τ, x.amount)
 @inline (s::ClockShift)(st, m) = map(x -> _simDate(x, s.τ), effects(s.f(st, _productMarket(m, s))))
 struct ExerciseShift{F,N}
     c::ClockShift{F,N}
@@ -405,7 +420,7 @@ function _replay(prod::Product, entries, τ, fixings, S0s)
         end
         st = merge(st, map(v -> convertField(v, Float64), _setsOf((;), fx)))
         for x in fx
-            x isa PL.PayEffect && x.date > τ && push!(pending, (x.date, w * Float64(x.amount)))
+            x isa PayEffect && x.date > τ && push!(pending, (x.date, w * Float64(x.amount)))
         end
         w = Float64(_survive(w, fx))
     end
@@ -414,7 +429,7 @@ end
 
 # the future of the rules, on the simulation clock, after the first rule (pending payments and survival weight)
 function _futureRules(rules, τ, fixings, S0s, pending, w)
-    pays = Tuple(PL.pay(d - τ, a) for (d, a) in pending)
+    pays = Tuple(pay(d - τ, a) for (d, a) in pending)
     first = on(0.0) do st, m
         (pays..., terminate(1 - w))
     end
@@ -641,10 +656,15 @@ function kiko(; obs, K, kiLevel, kiDir=:down, koLevel, koDir=:up, type=1, kind=:
         end])
 end
 
-# Conditional variance swap spread with knock-out (termsheet CFRV formula), see payoff_lib.corridorVarKO.
+# Conditional variance swap spread with knock-out (termsheet CFRV formula).
+function _condEquity(S2, days, N, vega1, K1, vega2, K2)
+    v1 = vega1 / (2 * K1) .* (1.0e4 * 252 .* S2 ./ N .- K1^2 .* days ./ N)
+    v2 = vega2 / (2 * K2) .* (1.0e4 * 252 .* S2 ./ N .- K2^2 .* days ./ N)
+    return v1 .- v2
+end
 function corridorVarKO(; obs, vega1, K1, vega2, K2, lowerPct=0.7, upperPct=1.05, koPct=1.10, koLag=0.0)
     N = length(obs) - 1
-    equity(S2, days) = PL._condEquity(S2, days, N, vega1, K1, vega2, K2)
+    equity(S2, days) = _condEquity(S2, days, N, vega1, K1, vega2, K2)
     Product(state=(S0=0.0, prev=0.0, S2=0.0, days=0.0), rules=[
         on(obs[1]) do st, m
             set(S0 = m.S, prev = m.S)
@@ -803,10 +823,28 @@ function newBuffer(g::MC.PathGen, ng, block)
     return GenBlock(g, block)
 end
 
-_rng(g::MC.PathGen, start, nTotal, seed, qmc) = qmc ? (PL.sobolSeq(MC.pathDims(g), nTotal, seed), start) :
+# Scrambled Sobol (Owen) of the run, seeded. The scrambling is costly to set up (Owen trees for every dimension), so
+# each task keeps its sequence: a block only skips to its first path. The cache is task-local, so no two tasks share
+# the state of a sequence.
+function newSobolSeq(nd::Int, nTotal::Int, seed::Integer)
+    key = [UInt64(seed), 0xdeadbeefcafebabe, 0xFEE1DEADFEE1DEAD, 0xdeadbeefcafebabe]
+    return ScrambledSobolSeq(nd, nTotal, Owen(30, ScramblingRngAdapter(Blabla8(key))))
+end
+function sobolSeq(nd::Int, nTotal::Int, seed::Integer)
+    cache = get!(() -> Dict{Tuple{Int,Int,Int},Any}(), task_local_storage(), :PathLibSobol)::Dict{Tuple{Int,Int,Int},Any}
+    return get!(() -> newSobolSeq(nd, nTotal, seed), cache, (nd, nTotal, Int(seed)))
+end
+
+# Generators of the library on the dates of a book (no Brownian bridge: the bridge of the blocks is the generator's)
+hestonGen(model::Union{HestonModel,DoubleHestonModel}, spot::Real, ds; dt=1 / 200, method::MC.PathGenerator=MC.FullTruncation()) =
+    MC.schemePathGen(model, Float64(spot), ds; dt=dt, method=method, withBB=false)
+lvGen(models::Vector{<:LocalVolatilityModel}, spots, corr, ds; dtmax=1 / 200) =
+    MC.lvPathGen(models, Float64.(spots), Float64.(corr), ds; dt=dtmax, withBB=false)
+
+_rng(g::MC.PathGen, start, nTotal, seed, qmc) = qmc ? (sobolSeq(MC.pathDims(g), nTotal, seed), start) :
     (AbstractRNGSeq(Chacha8SIMD(UInt64, seed + start), MC.pathDims(g)), 0)
 
-function PL.fillPaths!(blk::GenBlock, g::MC.PathGen, ds, start::Int, rows::Int; seed::Integer=1234, qmc::Bool=false,
+function fillPaths!(blk::GenBlock, g::MC.PathGen, ds, start::Int, rows::Int; seed::Integer=1234, qmc::Bool=false,
     nTotal::Int=start + rows, kwargs...)
     ds == MC.observationDates(g) || error("the product's dates do not match the generator's dates")
     rng, first = _rng(g, start, nTotal, seed, qmc)
@@ -814,20 +852,8 @@ function PL.fillPaths!(blk::GenBlock, g::MC.PathGen, ds, start::Int, rows::Int; 
     return blk
 end
 
-# The engines that allocate a payoff_lib PathBlock: the generator writes into its arrays (the workspace is kept per task
-# and generator).
-function PL.fillPaths!(blk::PL.PathBlock, g::MC.PathGen, ds, start::Int, rows::Int; seed::Integer=1234, qmc::Bool=false,
-    nTotal::Int=start + rows, kwargs...)
-    ds == MC.observationDates(g) || error("the product's dates do not match the generator's dates")
-    rng, first = _rng(g, start, nTotal, seed, qmc)
-    cache = get!(() -> IdDict{Any,Any}(), task_local_storage(), :PathGenWorkspace)::IdDict{Any,Any}
-    ws = get!(() -> MC.pathWorkspace(g), cache, g)
-    MC.fillPaths!(MC.PathBuffer{Float64}(blk.S, blk.V, blk.W, blk.IW), g, ws, rng, first, rows)
-    return blk
-end
-
-PL.auxWidth(g::MC.PathGen) = MC.naux(g)
-PL.dfTo(g::MC.PathGen, t::Real, W, IW, T::Real) = MC.pathDiscount(g, W, IW, t, T)
+auxWidth(g::MC.PathGen) = MC.naux(g)
+dfTo(g::MC.PathGen, t::Real, W, IW, T::Real) = MC.pathDiscount(g, W, IW, t, T)
 dfTo(g::MC.PathGen, t::Real, W, IW, T::Real, gi::Int) = MC.pathDiscount(g, W, IW, t, T, gi)
 
 # ---- gradients ----
@@ -863,7 +889,7 @@ function _enzymeBlock! end
 _enzymeBlock!(args...) = error("bookGradient(...; mode = :reverse) needs Enzyme: run `using Enzyme` first")
 
 """
-    bookGradient(mkGen, θ, book, n; mode=:forward, weights=ones, seed=1234, qmc=true, block, nT, cfg=PL.Digital())
+    bookGradient(mkGen, θ, book, n; mode=:forward, weights=ones, seed=1234, qmc=true, block, nT, cfg=Digital())
 
 Value and gradient of sum_k weights[k] * value_k (the mean over n paths of PathLib product k of the book), with respect
 to θ, where mkGen(θ) builds the generator on the book's dates in the number type of θ. Returns (value, gradient,
@@ -872,7 +898,7 @@ or :reverse (Enzyme, blocks of 64).
 """
 function bookGradient(mkGen, θ::AbstractVector{Float64}, book, n::Int; mode::Symbol=:forward, weights=ones(length(book.prods)),
     seed::Integer=1234, qmc::Bool=true, block::Int=(mode == :forward ? 1024 : 64), nT::Int=Threads.nthreads(),
-    cfg=PL.Digital())
+    cfg=Digital())
     all(p -> p isa Product, book.prods) || error("bookGradient needs PathLib products")
     g0 = mkGen(θ)
     MC.observationDates(g0) == book.ds || error("the generator's dates are not the book's dates")
@@ -921,10 +947,7 @@ end
 #               P chosen from the measured cost of generating and of evaluating one block
 #   :store      every path is generated first (in parallel), then (block, product) pairs are evaluated in parallel
 
-# Products of either library: payoff_lib (broadcast rules) or PathLib (per-path rules).
-compileAny(p::PL.Product) = PL.compileProduct(p)
 compileAny(p::Product) = compileProduct(p)
-evalAny(cfg, p::PL.Product, entries, src, buf, rows) = PL.evalBlock(cfg, p, entries, src, buf, rows)
 evalAny(cfg, p::Product, entries, src, buf, rows) = evalBlock(cfg, p, entries, src, buf, rows)
 
 struct Book
@@ -944,11 +967,11 @@ end
 newBlock(src, ng, block) = newBuffer(src, ng, block)
 
 fillBook!(buf, src, ds, s, rows, n; seed, qmc) =
-    PL.fillPaths!(buf, src, ds, s, rows; seed=seed, qmc=qmc, bridge=true, nTotal=n)
+    fillPaths!(buf, src, ds, s, rows; seed=seed, qmc=qmc, bridge=true, nTotal=n)
 
 function evalProducts!(pvs, book, src, buf, s, rows, ks)
     for k in ks
-        pvs[k][s+1:s+rows] .= evalAny(PL.Digital(), book.prods[k], book.entries[k], src, buf, rows)
+        pvs[k][s+1:s+rows] .= evalAny(Digital(), book.prods[k], book.entries[k], src, buf, rows)
     end
 end
 
@@ -964,7 +987,7 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
     validateBook(book, src)
     pvs = [Vector{Float64}(undef, n) for _ in 1:K]
     allK = 1:K
-    BufT = typeof(newBlock(src, ng, 1))                 # buffer type of the source (PathBlock, GenBlock)
+    BufT = typeof(newBlock(src, ng, 1))                 # buffer type of the source
     nBuffers = 0
     if design == :static
         nBuffers = nT
@@ -1100,14 +1123,14 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
 end
 
 validateBook(book, src) = foreach(p -> p isa Product &&
-    validate(p, src.spots; aux=ntuple(_ -> 1.0, PL.auxWidth(src))), book.prods)
+    validate(p, src.spots; aux=ntuple(_ -> 1.0, auxWidth(src))), book.prods)
 
 # The recommended pricer, lean on memory: self-scheduled blocks, one buffer per worker, and per product only the
 # sum and the sum of squares of each block (summed in block order, so the result does not depend on the threads).
 # Memory: nT path buffers plus 2 * products * blocks numbers; no value per path is kept.
 # Returns the means and the standard errors of the products, and for each product its estimates on the first paths
 # (MC.MCConvergenceResult: at the block boundaries past each power of two, from the block sums, so nothing more is kept).
-function priceBookStats(book::Book, src, n::Int; seed=1234, qmc=true, block=4096, nT=Threads.nthreads(), cfg=PL.Digital(),
+function priceBookStats(book::Book, src, n::Int; seed=1234, qmc=true, block=4096, nT=Threads.nthreads(), cfg=Digital(),
     minSamples=block)
     K = length(book.prods)
     ng = length(book.ds)
@@ -1139,10 +1162,9 @@ end
 # the values of one block, written in the worker's own vector for PathLib products
 blockValues!(pv, cfg, p::Product, entries, src, buf, rows) =
     evalPaths!(view(pv, 1:rows), cfg, p, entries, src, view(buf.S, 1:rows, :, :), view(buf.W, 1:rows, :),
-        view(buf.IW, 1:rows, :), Tuple(Float64.(src.spots)))
-blockValues!(pv, cfg, p::PL.Product, entries, src, buf, rows) = PL.evalBlock(cfg, p, entries, src, buf, rows)
+        view(buf.IW, 1:rows, :), Tuple(Float64.(src.spots)), view(buf.buf.LW, 1:rows, :))
 
-# Separate runs: each product on its own grid, generating its own paths (the usage of one priceStream per product).
+# Separate runs: each product on its own grid, generating its own paths (one run per product).
 function priceSeparate(prods, mkSrc, n::Int; seed=1234, qmc=true, block=4096)
     return [priceBook(Book([p]), mkSrc(compileAny(p)[1]), n; design=:static, seed=seed, qmc=qmc,
         block=block)[1][1] for p in prods]
@@ -1151,11 +1173,11 @@ end
 # Bytes of one path buffer.
 bufBytes(src, book, block) = Base.summarysize(newBlock(src, length(book.ds), block))
 
-# lib = PL (broadcast rules) or PathLib (per-path rules): the same products in either grammar.
+# lib: the module of the products (PathLib).
 # ---- books ----
 
 # 32 one-asset products on monthly dates over two years.
-function singleAssetBook(lib=PL)
+function singleAssetBook(lib=@__MODULE__)
     m = collect(1:24) ./ 12
     q = collect(3:3:24) ./ 12
     prods = []
@@ -1184,7 +1206,7 @@ function singleAssetBook(lib=PL)
 end
 
 # 24 three-asset products on quarterly dates over two years.
-function basketBook(lib=PL)
+function basketBook(lib=@__MODULE__)
     q = collect(3:3:24) ./ 12
     prods = []
     for (bar, cb, c) in ((1.0, 0.8, 0.02), (1.0, 0.7, 0.025), (1.05, 0.8, 0.03), (0.95, 0.75, 0.02),
@@ -1262,7 +1284,7 @@ function dslCliquetPricer(model, spot, payoff, n, config, ndim; seed=42, block=4
                 MC.fillPaths!(buf, g, ws, seq, s, rows)
                 p = rows == block ? pv : view(pv, 1:rows)
                 for k in 1:K
-                    evalPaths!(p, PL.Digital(), book.prods[k], book.entries[k], g, buf.S, buf.X, buf.IX, S0s, buf.LW)
+                    evalPaths!(p, Digital(), book.prods[k], book.entries[k], g, buf.S, buf.X, buf.IX, S0s, buf.LW)
                     s1[k, b] = sum(p)
                     s2[k, b] = sum(abs2, p)
                 end
@@ -1274,7 +1296,7 @@ function dslCliquetPricer(model, spot, payoff, n, config, ndim; seed=42, block=4
     return m, se
 end
 
-export GenBlock, bookGradient, blockBookValue, FormulaDiscount, Book, priceBook, priceBookStats, priceSeparate,
+export hestonGen, lvGen, GenBlock, bookGradient, blockBookValue, FormulaDiscount, Book, priceBook, priceBookStats, priceSeparate,
     singleAssetBook, basketBook, compileAny, evalAny, newBlock, fillBook!, blockRange, validateBook, bufBytes,
     dslCliquet, dslCliquetPricer, calibrationSeq, priceBermudan, validate, evalPaths!, evalBlock
 

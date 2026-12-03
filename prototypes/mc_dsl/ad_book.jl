@@ -82,9 +82,9 @@ function bookRun(mode, θ, book, Z, L, N, cfg; block=4096, nW=Threads.nthreads()
 end
 
 function run(name, book, θ, Lc, N, n)
-    cfg = PL.Logistic(0.005)                     # smoothed over 0.5% of each barrier level
-    Z = randn(PL.Xoshiro(11), n, length(book.ds), N)
-    L = PL.cholesky_lower(Lc)
+    cfg = Logistic(0.005)                     # smoothed over 0.5% of each barrier level
+    Z = randn(Xoshiro(11), n, length(book.ds), N)
+    L = MC._choleskyLower(Lc)
     bookRun(:price, θ, book, Z[1:64, :, :], L, N, cfg; block=16)
     bookRun(:forward, θ, book, Z[1:64, :, :], L, N, cfg; block=16)
     bookRun(:reverse, θ, book, Z[1:64, :, :], L, N, cfg; block=16)

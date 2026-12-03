@@ -98,8 +98,8 @@ for (name, a, b, nAssets) in zip(("autocall", "accumulator", "altiplano", "cliqu
     n = 2^14
     buf = newBlock(g, length(bk.ds), n)
     fillBook!(buf, g, bk.ds, 0, n, n; seed=7, qmc=true)
-    pa = NL.evalAny(PL.Digital(), bk.prods[1], bk.entries[1], g, buf, n)
-    pb = NL.evalAny(PL.Digital(), bk.prods[2], bk.entries[2], g, buf, n)
+    pa = NL.evalAny(Digital(), bk.prods[1], bk.entries[1], g, buf, n)
+    pb = NL.evalAny(Digital(), bk.prods[2], bk.entries[2], g, buf, n)
     println(rpad(name, 12), " listing ", round(sum(pa) / n, digits=6), "  library ", round(sum(pb) / n, digits=6),
         "  max path diff ", maximum(abs.(pa .- pb)))
     @test maximum(abs.(pa .- pb)) == 0

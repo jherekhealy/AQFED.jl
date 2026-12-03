@@ -122,8 +122,7 @@ include("mc/cgmy.jl")
 include("mc/longstaff_schwartz.jl")
 end
 
-# The payoff language: the broadcast grammar (PayoffLib) and the per-path grammar (PathLib) on the generators above.
-include("payoff/payoff_lib.jl")
+# The payoff language: rules on one path (PathLib), on the generators above.
 include("payoff/path_lib.jl")
 
 module Collocation

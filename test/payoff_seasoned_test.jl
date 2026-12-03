@@ -11,7 +11,7 @@ function pathValues(prods, spot; n=2^13)
     g = gen(spot, bk.ds)
     buf = newBlock(g, length(bk.ds), n)
     fillBook!(buf, g, bk.ds, 0, n, n; seed=7, qmc=true)
-    return [NL.evalAny(PL.Digital(), bk.prods[k], bk.entries[k], g, buf, n) for k in eachindex(prods)]
+    return [NL.evalAny(Digital(), bk.prods[k], bk.entries[k], g, buf, n) for k in eachindex(prods)]
 end
 
 # the autocall of the book: redemption C[k] on the k-th date if S >= K S(0), paid two days later, else 100% at maturity
@@ -92,9 +92,9 @@ autocall(K=1.0) = Product(rules=[
     # pathwise gradient through a seasoned product (the past is constant)
     sc = seasoned(cliquet, τ, fix)
     bk = Book([sc])
-    _, g, se = bookGradient(θ -> gen(θ[1], bk.ds), [102.0], bk, 2^12; mode=:forward, cfg=PL.Logistic(0.005))
+    _, g, se = bookGradient(θ -> gen(θ[1], bk.ds), [102.0], bk, 2^12; mode=:forward, cfg=Logistic(0.005))
     bk2 = Book([handC])
-    _, g2, _ = bookGradient(θ -> gen(θ[1], bk2.ds), [102.0], bk2, 2^12; mode=:forward, cfg=PL.Logistic(0.005))
+    _, g2, _ = bookGradient(θ -> gen(θ[1], bk2.ds), [102.0], bk2, 2^12; mode=:forward, cfg=Logistic(0.005))
     @test abs(g[1] - g2[1]) < 1e-12
     # Bermudan put on S / S(0): seasoned at 0.3 against the same put written on the simulation clock
     exD = [0.25, 0.5, 0.75, 1.0]
@@ -106,9 +106,9 @@ autocall(K=1.0) = Product(rules=[
         x = m.S / 100.0
         max(1.0 - x, 0.0), (1.0, x, x^2)
     end)
-    a = NL.priceBermudan(PL.Digital(), seasoned(put, 0.3, Dict(0.0 => 100.0, 0.25 => 98.0)), gen(97.0, exD[2:end] .- 0.3),
+    a = NL.priceBermudan(Digital(), seasoned(put, 0.3, Dict(0.0 => 100.0, 0.25 => 98.0)), gen(97.0, exD[2:end] .- 0.3),
         40_000; qmc=true)
-    b = NL.priceBermudan(PL.Digital(), handP, gen(97.0, exD[2:end] .- 0.3), 40_000; qmc=true)
+    b = NL.priceBermudan(Digital(), handP, gen(97.0, exD[2:end] .- 0.3), 40_000; qmc=true)
     println("Bermudan seasoned ", a, "  by hand ", b)
     @test abs(a[1] - b[1]) < 1e-12
 end

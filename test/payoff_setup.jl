@@ -1,8 +1,6 @@
-# Common imports of the payoff language tests (AQFED.PayoffLib: broadcast grammar, AQFED.PathLib: per-path grammar).
+# Common imports of the payoff language tests (AQFED.PathLib: rules on one path).
 using AQFED, Test, Statistics
 import AQFED.MonteCarlo as MC
-import AQFED.PayoffLib as PL
 import AQFED.PathLib as NL
-using AQFED.PayoffLib: hestonGen, lvGen
 using AQFED.PathLib: Book, priceBook, priceBookStats, newBlock, fillBook!, evalAny, singleAssetBook, basketBook,
-    bookGradient, dslCliquetPricer
+    bookGradient, dslCliquetPricer, hestonGen, lvGen, Digital, Logistic

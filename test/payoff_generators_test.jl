@@ -7,8 +7,8 @@ import AQFED.TermStructure: HestonModel, ConstantRateCurve, LocalVolatilityModel
 
 n = 2^15
 hm = HestonModel(0.04, 1.5, 0.04, -0.7, 0.5, ConstantRateCurve(0.03), ConstantRateCurve(0.01))
-single = Book(singleAssetBook(NL))
-basket = Book(basketBook(NL))
+single = Book(singleAssetBook())
+basket = Book(basketBook())
 
 flat(σ, s) = LocalVolatilityModel(VarianceSurfaceBySection([SVISection(σ^2, 0.0, 0.0, 1.0, 0.0, 1.0, s)], [1.0]), 0.02, 0.0)
 lvModels = [flat(0.2, 100.0), flat(0.25, 100.0), flat(0.3, 100.0)]
@@ -45,17 +45,6 @@ import AQFED.TermStructure: DoubleHestonModel
     end
 end
 
-@testset "Ho-Lee: Gaussian generator against payoff_lib's Ho-Lee model" begin
-    old = PL.HoLee(100.0, 0.2, 0.3, 0.03, 0.01)
-    new = MC.blackPathGen([100.0], [0.2], 0.03, [0.0], ones(1, 1), single.ds;
-        rate=MC.HullWhite1F(0.0, 0.01, ConstantRateCurve(0.03)), rateCorrelation=[0.3])
-    a = priceBookStats(single, old, 2^18)
-    b = priceBookStats(single, new, 2^18)
-    z = abs.(a[1] .- b[1]) ./ sqrt.(a[2] .^ 2 .+ b[2] .^ 2 .+ 1e-30)
-    println("Ho-Lee, 32 products: largest |difference| / standard error ", round(maximum(z), digits=2))
-    @test maximum(z) < 4.5
-end
-
 @testset "Hull-White: payments after the observation date" begin
     curve = ConstantRateCurve(0.03)
     lag = NL.Product(rules=[on(1.0) do st, m
@@ -89,24 +78,24 @@ end
         x, v = m.S / 100, m.aux[1] / 0.04
         max(100.0 - m.S, 0.0), (1.0, x, x^2, x^3, v, v * x, v^2)
     end)
-    a = NL.priceBermudan(PL.Digital(), berm, hestonGen(hm, 100.0, exD), 40_000; qmc=true)
-    b = NL.priceBermudan(PL.Digital(), berm, MC.schemePathGen(hm, 100.0, exD), 40_000; qmc=true)
+    a = NL.priceBermudan(Digital(), berm, hestonGen(hm, 100.0, exD), 40_000; qmc=true)
+    b = NL.priceBermudan(Digital(), berm, MC.schemePathGen(hm, 100.0, exD), 40_000; qmc=true)
     @test a[1] == b[1]
     put = NL.bermudanBasket(exDates=exD, weights=[1.0], strike=100.0, isCall=false)
     g = MC.blackPathGen([100.0], [0.2], 0.03, [0.0], ones(1, 1), exD; rate=MC.HullWhite1F(0.1, 0.01, ConstantRateCurve(0.03)))
-    am = NL.priceBermudan(PL.Digital(), put, g, 100_000; qmc=true)
+    am = NL.priceBermudan(Digital(), put, g, 100_000; qmc=true)
     println("Bermudan put under Hull-White ", am[1], " +- ", am[2])
     @test am[1] > 5.0 && am[1] < 8.0
 end
 
 @testset "Gradients: ForwardDiff, Enzyme and finite differences" begin
-    cfg = PL.Logistic(0.005)
-    prods = Book([singleAssetBook(NL)[1:8]; NL.basketCall(T=1.0, weights=[1.0], strike=100.0)])
+    cfg = Logistic(0.005)
+    prods = Book([singleAssetBook()[1:8]; NL.basketCall(T=1.0, weights=[1.0], strike=100.0)])
     hw(θ) = MC.blackPathGen([θ[1]], [θ[2]], 0.03, [0.0], ones(1, 1), prods.ds; rate=MC.HullWhite1F(0.05, θ[3], ConstantRateCurve(0.03)),
         rateCorrelation=[0.3])
     hes(θ) = MC.schemePathGen(HestonModel(θ[2], θ[3], θ[4], θ[5], θ[6], ConstantRateCurve(0.03), ConstantRateCurve(0.01)), θ[1], prods.ds;
         method=MC.FullTruncation())
-    lvBook = Book([basketBook(NL)[1:6]; NL.basketCall(T=1.0, weights=[0.3, 0.3, 0.4], strike=100.0)])
+    lvBook = Book([basketBook()[1:6]; NL.basketCall(T=1.0, weights=[0.3, 0.3, 0.4], strike=100.0)])
     lv(θ) = MC.lvPathGen([LocalVolatilityModel(m.surface, ConstantRateCurve(θ[4]), ConstantRateCurve(θ[4])) for m in lvModels],
         θ[1:3], corr3, lvBook.ds; dt=1 / 52)
     for (name, mk, θ, bk) in (("Hull-White (S0, σ, σr)", hw, [100.0, 0.2, 0.01], prods),

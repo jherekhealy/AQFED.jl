@@ -8,19 +8,19 @@ const DESIGNS = (:static, :dynamic, :twolevel, :pipeline, :store)
 const REPS = parse(Int, get(ENV, "REPS", "3"))
 
 r = 0.03
-holee = PL.HoLee(100.0, 0.2, 0.3, r, 0.01)
+holee = ds -> hoLeeGen([100.0], [0.2], r, 0.01, [1.0 0.3; 0.3 1.0], ds)
 heston = HestonModel(0.04, 1.5, 0.04, -0.7, 0.5, ConstantRateCurve(r), ConstantRateCurve(r))
 corr3 = [1.0 0.5 0.4; 0.5 1.0 0.6; 0.4 0.6 1.0]
-gauss3 = PL.assetModel([100.0, 100.0, 100.0], [0.2, 0.25, 0.3], r, 0.01,
-    [1.0 0.0 0.0 0.0; 0.0 1.0 0.5 0.4; 0.0 0.5 1.0 0.6; 0.0 0.4 0.6 1.0])
+gauss3 = ds -> hoLeeGen([100.0, 100.0, 100.0], [0.2, 0.25, 0.3], r, 0.01,
+    [1.0 0.0 0.0 0.0; 0.0 1.0 0.5 0.4; 0.0 0.5 1.0 0.6; 0.0 0.4 0.6 1.0], ds)
 lvModels = [flat(0.2, r, 0.0, 100.0), flat(0.25, r, 0.0, 100.0), flat(0.3, r, 0.0, 100.0)]
 
 single = singleAssetBook()
 basket = basketBook()
 cases = [
-    ("Ho-Lee, $(length(single)) one-asset products", single, ds -> holee),
+    ("Ho-Lee, $(length(single)) one-asset products", single, holee),
     ("Heston, $(length(single)) one-asset products", single, ds -> hestonGen(heston, 100.0, ds)),
-    ("Gaussian 3 assets, $(length(basket)) basket products", basket, ds -> gauss3),
+    ("Gaussian 3 assets, $(length(basket)) basket products", basket, gauss3),
     ("LV 3 assets, $(length(basket)) basket products", basket, ds -> lvGen(lvModels, [100.0, 100.0, 100.0], corr3, ds)),
 ]
 only = get(ENV, "CASES", "")

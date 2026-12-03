@@ -1,9 +1,8 @@
 # The payoff language (AQFED.PayoffLib, AQFED.PathLib) on the library generators.
 using AQFED, Test
 import AQFED.MonteCarlo as MC
-import AQFED.PayoffLib as PL
 import AQFED.PathLib as NL
-import AQFED.PathLib: on, set, pay, bermudan, exercise, Book, priceBookStats, bookGradient
+import AQFED.PathLib: on, set, pay, bermudan, exercise, Book, priceBookStats, bookGradient, Digital
 import AQFED.Black: blackScholesFormula
 
 @testset "Payoff language: European call, Bermudan and gradient under Black" begin
@@ -34,9 +33,9 @@ import AQFED.Black: blackScholesFormula
     end)
     n = 40_000
     for tvr in (false, true)
-        a = MC.simulateLongstaffSchwartz(PL.sobolSeq(MC.pathDims(gb), n, 1234), gb, lib, n ÷ 2, n ÷ 2; regMethod=MC.QRRegression(),
+        a = MC.simulateLongstaffSchwartz(NL.sobolSeq(MC.pathDims(gb), n, 1234), gb, lib, n ÷ 2, n ÷ 2; regMethod=MC.QRRegression(),
             isTsitsiklisVanRoy=tvr)
-        b = NL.priceBermudan(PL.Digital(), dsl, gb, n; qmc=true, regMethod=MC.QRRegression(), isTsitsiklisVanRoy=tvr)
+        b = NL.priceBermudan(Digital(), dsl, gb, n; qmc=true, regMethod=MC.QRRegression(), isTsitsiklisVanRoy=tvr)
         println("Bermudan put, Tsitsiklis-Van Roy=$tvr: library ", a[1], "  language ", b[1])
         @test abs(a[1] - b[1]) < 1e-12
     end
