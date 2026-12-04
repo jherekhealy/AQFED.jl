@@ -1,10 +1,10 @@
-# Many payoffs on shared paths: the parallel designs of book.jl compared on four model/book pairs.
+# Many payoffs on shared paths: the two parallel designs of priceBook compared on four model/book pairs.
 # Every design must give the same prices (same paths, block by block). Times are the minimum of a few runs.
 include(joinpath(@__DIR__, "setup.jl"))
 import AQFED.TermStructure: HestonModel, ConstantRateCurve
 
 const N = parse(Int, get(ENV, "NPATHS", "262144"))
-const DESIGNS = (:static, :dynamic, :twolevel, :pipeline, :store)
+const DESIGNS = (:dynamic, :twolevel)
 const REPS = parse(Int, get(ENV, "REPS", "3"))
 
 r = 0.03
@@ -32,18 +32,18 @@ for c in sel
     book = Book(prods)
     src = mk(book.ds)
     println("\n", name, ": ", length(book.ds), " dates, one buffer ", round(bufBytes(src, book, 4096) / 2^20, digits=1), " MiB")
-    ref, _ = priceBook(book, src, 8192; design=:static)
+    ref, _ = priceBook(book, src, 8192)
     times = Dict{Symbol,Float64}()
     for d in DESIGNS
         priceBook(book, src, 8192; design=d)                      # compile
         v, nbuf = priceBook(book, src, N; design=d)
-        d == :static && (ref = v)
+        d == :dynamic && (ref = v)
         diff = maximum(abs.(v .- ref))
         GC.gc()
         t = minimum(@elapsed(priceBook(book, src, N; design=d)) for _ in 1:REPS)
         times[d] = t
         println(rpad(string(d), 10), " ", lpad(round(t, digits=3), 7), " s   buffers ", lpad(nbuf, 4),
-            "   max |price - static| = ", diff)
+            "   max |price - dynamic| = ", diff)
     end
     # separate runs: one generation per product on its own grid
     nSep = min(length(prods), 8)
@@ -51,7 +51,4 @@ for c in sel
     tSep = @elapsed priceSeparate(prods[1:nSep], mk, N)
     println(rpad("separate", 10), " ", lpad(round(tSep * length(prods) / nSep, digits=3), 7),
         " s   (extrapolated from ", nSep, " products, each with its own paths)")
-    # one thread, for the speedup
-    t1 = Threads.nthreads()
-    println("speedup of static over the serial estimate: see book_bench with -t 1")
 end

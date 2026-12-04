@@ -10,7 +10,7 @@ in its own environment (it adds Enzyme, which is only a weak dependency of AQFED
 
 | Script | Paper |
 |---|---|
-| `book_bench.jl` | multithreading: the parallel designs of a book (static, dynamic, two-level, pipeline, store) |
+| `book_bench.jl` | multithreading: the parallel designs of a book (dynamic, two-level). The static, pipeline and store designs of the paper's table are in git history up to 7683659 |
 | `thread_balance.jl` | multithreading: per-worker finish times and block counts of the self-scheduled pricer |
 | `ad_book.jl` | AD per block: book gradients, ForwardDiff against Enzyme, block sizes |
 | `bermudan_bench.jl` | parallel Bermudan timings |

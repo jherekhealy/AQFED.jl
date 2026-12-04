@@ -938,14 +938,14 @@ end
 
 # ==== books: many products on one generation of the paths ====
 # Pricing many payoffs at once. A book is a list of products whose dates are merged into one grid, so one set of
-# paths serves every product. Several parallel designs are given, all on the same paths, so they give the same prices:
-#   :static     each worker takes a contiguous range of blocks, generates each block and evaluates every product
-#   :dynamic    as :static, with blocks taken from an atomic counter (self-scheduling)
+# paths serves every product. Two parallel designs are given, on the same paths, so they give the same prices:
+#   :dynamic    each worker takes the next block from an atomic counter (self-scheduling), generates it and
+#               evaluates every product on it. One buffer per worker.
 #   :twolevel   help-first queue of (block, product group) items: a block is generated once and its groups are
-#               evaluated by any worker, the buffer returns to the pool when its last group is done
-#   :pipeline   P producers generate blocks, Q consumers evaluate every product on them (bounded queues),
-#               P chosen from the measured cost of generating and of evaluating one block
-#   :store      every path is generated first (in parallel), then (block, product) pairs are evaluated in parallel
+#               evaluated by any worker, the buffer returns to the pool when its last group is done. Two buffers per
+#               worker.
+# A static split, a generate/evaluate pipeline and a store-all design were also measured (prototypes/mc_dsl/book_bench.jl
+# in git history up to 7683659) and removed: none was faster than :dynamic, and the latter two need more memory.
 
 compileAny(p::Product) = compileProduct(p)
 evalAny(cfg, p::Product, entries, src, buf, rows) = evalBlock(cfg, p, entries, src, buf, rows)
@@ -979,7 +979,7 @@ blockRange(b, block, n) = ((b - 1) * block, min(block, n - (b - 1) * block))
 
 # Prices every product of the book on n shared paths with the given design. Returns the vector of means and the
 # number of path buffers the design holds at its peak.
-function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, qmc=true, block=4096,
+function priceBook(book::Book, src, n::Int; design::Symbol=:dynamic, seed=1234, qmc=true, block=4096,
     nT=Threads.nthreads(), groups=4, ev=evalProducts!)
     K = length(book.prods)
     ng = length(book.ds)
@@ -989,17 +989,7 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
     allK = 1:K
     BufT = typeof(newBlock(src, ng, 1))                 # buffer type of the source
     nBuffers = 0
-    if design == :static
-        nBuffers = nT
-        Threads.@threads :static for w in 1:nT
-            buf = newBlock(src, ng, block)
-            for b in ((w-1)*nb÷nT+1):(w*nb÷nT)
-                s, rows = blockRange(b, block, n)
-                fillBook!(buf, src, book.ds, s, rows, n; seed=seed, qmc=qmc)
-                ev(pvs, book, src, buf, s, rows, allK)
-            end
-        end
-    elseif design == :dynamic
+    if design == :dynamic
         nBuffers = nT
         counter = Threads.Atomic{Int}(0)
         tasks = [Threads.@spawn begin
@@ -1063,59 +1053,6 @@ function priceBook(book::Book, src, n::Int; design::Symbol=:static, seed=1234, q
             end
         end for _ in 1:nT]
         foreach(wait, tasks)
-    elseif design == :pipeline
-        # split from the measured cost of one block: generation and evaluation of all products
-        probe = newBlock(src, ng, block)
-        # (names s0, r0: a function-level s or rows would be captured, shared and raced on by every task below)
-        s0, r0 = blockRange(1, block, n)
-        fillBook!(probe, src, book.ds, s0, r0, n; seed=seed, qmc=qmc)
-        ev(pvs, book, src, probe, s0, r0, allK)
-        tg = @elapsed fillBook!(probe, src, book.ds, s0, r0, n; seed=seed, qmc=qmc)
-        te = @elapsed ev(pvs, book, src, probe, s0, r0, allK)
-        P = clamp(round(Int, nT * tg / (tg + te)), 1, nT - 1)
-        Q = nT - P
-        nBuffers = nT + 1
-        free = Channel{BufT}(nBuffers)
-        full = Channel{Tuple{Int,BufT}}(nBuffers)
-        for _ in 1:nBuffers
-            put!(free, newBlock(src, ng, block))
-        end
-        nextBlock = Threads.Atomic{Int}(0)
-        producers = [Threads.@spawn begin
-            while (b = Threads.atomic_add!(nextBlock, 1) + 1) <= nb
-                buf = take!(free)
-                s, rows = blockRange(b, block, n)
-                fillBook!(buf, src, book.ds, s, rows, n; seed=seed, qmc=qmc)
-                put!(full, (b, buf))
-            end
-        end for _ in 1:P]
-        closer = Threads.@spawn try
-            foreach(wait, producers)
-        finally
-            close(full)
-        end
-        consumers = [Threads.@spawn begin
-            for (b, buf) in full
-                s, rows = blockRange(b, block, n)
-                ev(pvs, book, src, buf, s, rows, allK)
-                put!(free, buf)
-            end
-        end for _ in 1:Q]
-        foreach(wait, consumers)
-        wait(closer)
-    elseif design == :store
-        nBuffers = nb
-        bufs = Vector{BufT}(undef, nb)
-        Threads.@threads :dynamic for b in 1:nb
-            bufs[b] = newBlock(src, ng, block)
-            s, rows = blockRange(b, block, n)
-            fillBook!(bufs[b], src, book.ds, s, rows, n; seed=seed, qmc=qmc)
-        end
-        Threads.@threads :dynamic for item in 1:(nb*K)
-            b, k = divrem(item - 1, K) .+ 1
-            s, rows = blockRange(b, block, n)
-            ev(pvs, book, src, bufs[b], s, rows, k:k)
-        end
     else
         error("unknown design $design")
     end
@@ -1166,7 +1103,7 @@ blockValues!(pv, cfg, p::Product, entries, src, buf, rows) =
 
 # Separate runs: each product on its own grid, generating its own paths (one run per product).
 function priceSeparate(prods, mkSrc, n::Int; seed=1234, qmc=true, block=4096)
-    return [priceBook(Book([p]), mkSrc(compileAny(p)[1]), n; design=:static, seed=seed, qmc=qmc,
+    return [priceBook(Book([p]), mkSrc(compileAny(p)[1]), n; design=:dynamic, seed=seed, qmc=qmc,
         block=block)[1][1] for p in prods]
 end
 

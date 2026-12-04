@@ -63,13 +63,14 @@ end
 end
 
 @testset "Book designs on a library generator" begin
-    # every parallel design gives the same prices on the same paths (the buffers are those of the generator)
+    # both parallel designs give the prices of one worker on the same paths (the buffers are those of the generator)
     g = hestonGen(hm, 100.0, single.ds)
-    ref, _ = priceBook(single, g, 2^13; design=:static, block=1024)
-    for design in (:dynamic, :twolevel, :pipeline, :store)
+    ref, _ = priceBook(single, g, 2^13; nT=1, block=1024)
+    for design in (:dynamic, :twolevel)
         v, _ = priceBook(single, g, 2^13; design=design, block=1024)
         @test maximum(abs.(v .- ref)) == 0
     end
+    @test priceBookStats(single, g, 2^13; block=1024)[1] ≈ ref rtol = 1e-14
 end
 
 @testset "Bermudan on library generators" begin
