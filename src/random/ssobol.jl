@@ -480,7 +480,7 @@ end
         end
 
         x = nested_uniform_scramble_base2(x, seeds[j + 1])
-        points[i] = ldexp(Float64(x), -32)
+        points[i] = normalize(s, x)      # (x + 1/2) 2⁻³², in the open interval as the point-wise next!: x = 0 occurs
         s.counter += one(s.counter)
     end
 
