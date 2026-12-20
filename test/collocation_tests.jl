@@ -712,3 +712,42 @@ end
     z = range(-3.0, 3.0, length = 101)
     @test maximum(abs.(pp.(z) .- spl.(z))) < 1e-13
 end
+
+@testset "CubicGuessDroppedStrike" begin
+    #"Shorter maturity" example of src/collocation/README.md: makeXFromUndiscountedPrices drops the first strike,
+    #the cubic guess (degGuess = 3) must drop its weight too
+    strikes = Float64.([150, 155, 160, 165, 175, 180, 185, 190, 195, 200, 205, 210, 215, 220, 225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 275, 280, 285, 290, 295, 300, 305, 310, 315, 320, 325, 330, 335, 340, 345, 350, 355, 360, 365, 370, 375, 380, 385, 390, 395, 400, 405, 410, 415, 420, 425, 430, 435, 440, 445, 450, 455, 460, 465, 470, 475, 480, 500, 520, 540, 560, 580])
+    vols = [1.0354207293271083, 0.9594199540767598, 0.9691592997116513, 0.921628193615727, 0.922211330770905, 0.8847766875013793, 0.8783544778003536, 0.8513146324654995, 0.8827044619549536, 0.8306675656174141, 0.7908245509298024, 0.7558509594446964, 0.7597364594588467, 0.7403822080716124, 0.7298680110662008, 0.7091863887722245, 0.6818559320159979, 0.661436341750887, 0.6462309799739886, 0.629398669713696, 0.6145630586631312, 0.5938324665922039, 0.5805662721081856, 0.5694652563270426, 0.5536895819277889, 0.5422671292669782, 0.533888799038778, 0.5234154661207774, 0.5168510552270291, 0.5072806473672078, 0.4997973159961659, 0.4896563997378466, 0.48239758503680114, 0.47936812363581066, 0.48000589145706996, 0.47575254134423506, 0.47114784824672207, 0.46788352167691066, 0.4656217516966071, 0.462996525592066, 0.4593993028842441, 0.4585651056438656, 0.45790487479638, 0.4552139844132186, 0.45344730213977413, 0.45040138270126456, 0.44800472164335725, 0.44919955536439704, 0.44788407072486525, 0.4498560128677439, 0.45218341600249046, 0.44936231891738604, 0.44881496768582435, 0.4516047756853702, 0.45554688648955244, 0.4608658483565173, 0.4599545390661706, 0.4634099812656424, 0.4716998585738154, 0.4758803092917464, 0.48100099895733817, 0.48559069655772896, 0.49064468784617526, 0.49606127734737687, 0.5011170526132833, 0.5059204240563129, 0.5149247954706585, 0.5517620518081904, 0.5776531692627265, 0.5992609035805616, 0.6259792014943727]
+    forward = 357.75592553175875
+    tte = 0.0958904109589041
+    w1 = ones(length(strikes))
+    prices, weights = Collocation.weightedPrices(true, strikes, vols, w1, forward, 1.0, tte, vegaFloor = 1e-2)
+    isoc, m = Collocation.makeIsotonicCollocation(strikes, prices, weights, tte, forward, 1.0, deg = 7, degGuess = 3)
+    isoc1, m1 = Collocation.makeIsotonicCollocation(strikes, prices, weights, tte, forward, 1.0, deg = 7, degGuess = 1)
+    @test isapprox(m.measure, m1.measure, rtol = 1e-6)
+    sol = Collocation.Polynomial(isoc)
+    ivk = @. Black.impliedVolatility(true, Collocation.priceEuropean(sol, true, strikes, forward, 1.0), forward, strikes, tte, 1.0)
+    @test rmsd(ivk, vols) < 0.02
+end
+
+@testset "SolveStrikeBracket" begin
+    #increasing polynomial (an iterate of the degree-9 fit below): Halley does not converge from the linear guess
+    #(strike - p[0]) / p[1] = -23.7, and the root -3.69 is outside the initial bisection bracket guess +- 16
+    p = Collocation.Polynomials.Polynomial([2389.194853086529, 27.97888767929111, -4.5283380929082675, -0.8820964378538901,
+        1.4041942412395338, 0.944310364142248, -0.34958040616272834, -0.07728208704287431, 0.013948460715256263,
+        0.0037576324733863795])
+    x = Collocation.solveStrike(p, 1725.0)
+    @test isapprox(x, -3.687750644252104, atol = 1e-9)
+    @test isapprox(p(x), 1725.0, rtol = 1e-12)
+    #degree-9 collocation of the 8-day SPXW smile (strikes 1200-2700 for a forward of 2385)
+    lines = readlines(joinpath(@__DIR__, "data", "smiles", "spxw170324_170316.csv"))
+    rows = [parse.(Float64, split(l, ",")) for l in lines[2:end]] #Strike, Vol, Weight, Forward, Expiry
+    strikes, vols, w = getindex.(rows, 1), getindex.(rows, 2), getindex.(rows, 3)
+    forward, tte = rows[1][4], rows[1][5]
+    prices, weights = Collocation.weightedPrices(true, strikes, vols, w, forward, 1.0, tte, vegaFloor = 1e-8)
+    isoc, m = Collocation.makeIsotonicCollocation(strikes, prices, weights, tte, forward, 1.0, deg = 9, degGuess = 1)
+    sol = Collocation.Polynomial(isoc)
+    central = findall(k -> 0.9 <= k / forward <= 1.05, strikes)
+    ivk = @. Black.impliedVolatility(true, Collocation.priceEuropean(sol, true, strikes[central], forward, 1.0), forward, strikes[central], tte, 1.0)
+    @test rmsd(ivk, vols[central]) < 0.005
+end
