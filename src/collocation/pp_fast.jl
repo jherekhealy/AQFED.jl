@@ -1,12 +1,13 @@
 using BSplines
 import PPInterpolation
-import PPInterpolation:PP,FIRST_DERIVATIVE,evaluateDerivative,C2,makeCubicPP
+import PPInterpolation:PP,FIRST_DERIVATIVE,evaluateDerivative,C2,makeCubicPP,LinearAutoExtrapolation
 #since PPInterpolation 0.8, the B-spline to piecewise polynomial conversion lives in its BSplines extension
 bspp(args...) = Base.get_extension(PPInterpolation, :PPInterpolationBSplinesExt).bspp(args...)
 
-const FastPP{N,T,TX} = PP{N,T,TX,Vector{T},Matrix{T},Vector{TX}}  
-const CubicPP{T,TX} = PP{3,T,TX,Vector{T},Matrix{T},Vector{TX}} 
-const QuadraticPP{T,TX} = PP{2,T,TX,Vector{T},Matrix{T},Vector{TX}} 
+#concrete PP types (PPInterpolation >= 0.8 stores the extrapolation; the constructors default to LinearAutoExtrapolation)
+const FastPP{N,T,TX} = PP{N,T,TX,Vector{T},Matrix{T},Vector{TX},LinearAutoExtrapolation}
+const CubicPP{T,TX} = FastPP{3,T,TX}
+const QuadraticPP{T,TX} = FastPP{2,T,TX}
 
 function Base.convert(::Type{FastPP{2,T,TX}}, spl::BSplines.Spline) where {T,TX}
     t = BSplines.knots(spl.basis)

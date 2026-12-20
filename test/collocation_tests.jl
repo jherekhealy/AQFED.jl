@@ -695,3 +695,20 @@ function gatheralDenomFinite(w, y)
     d2wdy2 = FiniteDifferences.central_fdm(3,2)(w, y)
     return 1-y/w(y)*dwdy+(dwdy)^2 * (-1/4 - 1/w(y) + y^2/w(y)^2) / 4 + d2wdy2 / 2
 end
+
+@testset "PPConcreteTypes" begin
+    #struct fields of the B-spline collocations are typed with these aliases: they must stay concrete
+    #(PPInterpolation 0.8 added the extrapolation as a seventh type parameter of PP)
+    @test isconcretetype(Collocation.QuadraticPP{Float64,Float64})
+    @test isconcretetype(Collocation.FastPP{3,Float64,Float64})
+end
+
+@testset "BSplineToPP" begin
+    #cubic B-spline to piecewise polynomial: bspp is in the BSplines extension of PPInterpolation 0.8
+    basis = Collocation.BSplines.BSplineBasis(4, collect(range(-3.0, 3.0, length = 7)))
+    spl = Collocation.BSplines.Spline(basis, collect(range(1.0, 2.0, length = length(basis))) .^ 2)
+    pp = convert(Collocation.FastPP{3,Float64,Float64}, spl)
+    @test pp isa Collocation.FastPP{3,Float64,Float64}
+    z = range(-3.0, 3.0, length = 101)
+    @test maximum(abs.(pp.(z) .- spl.(z))) < 1e-13
+end
