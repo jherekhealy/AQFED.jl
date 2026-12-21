@@ -39,7 +39,19 @@ function impliedVolatilityIG(isCall::Bool,
 end
 
 function cquantile(method::DistributionsCQuantileMethod, c, mu)
-    return Distributions.cquantile(InverseGaussian(mu), c)
+    # Solve logccdf(u) = log(c), whose tolerance is relative in c even for tiny tail probabilities: since
+    # Distributions 0.25.128, cquantile(d, c) stops at an absolute tolerance on c (far from the root when c is small),
+    # and both stop at Roots' default tolerances. Finish with Newton steps on log ccdf to full precision.
+    d = InverseGaussian(mu)
+    lc = log(c)
+    u = Distributions.invlogccdf(d, lc)
+    for _ = 1:3
+        lccdf = logccdf(d, u)
+        du = (lccdf - lc) * exp(lccdf - logpdf(d, u))
+        u += du
+        abs(du) <= 4 * eps(u) && break
+    end
+    return u
 end
 function cquantile(method::NaiveStatModCQuantileMethod, c::T, mu) where {T}
    qinvgauss_upper(c, mu, one(T))

@@ -125,7 +125,7 @@ end
     elseif x >= l.x[end]
         f.yMax
     else
-        PPInterpolation.evaluate(f.pp, locate(l, x), x)
+        PPInterpolation.evaluatePiece(f.pp, locate(l, x), x)
     end
     return f.isInverse ? inv(y) : y
 end

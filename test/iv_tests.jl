@@ -382,3 +382,13 @@ end
   @test maxErrPlus < 1e-13
   @test_throws DomainError Black.impliedVolatilityThiophene(true, forward * df, forward, 100.0, tte, df)
 end
+
+@testset "InverseGaussianTail" begin
+  #deep out-of-the-money calls (prices down to 2e-58): the inverse Gaussian quantile must be accurate in the tail
+  #(Distributions >= 0.25.128 stops cquantile at an absolute tolerance on the tail probability)
+  forward = 100.0; tte = 1.0; vol = 0.1
+  for strike in (150.0, 200.0, 300.0, 500.0)
+    price = Black.blackScholesFormula(true, strike, forward, vol^2 * tte, 1.0, 1.0)
+    @test isapprox(Black.impliedVolatilityIG(true, price, forward, strike, tte, 1.0), vol, atol = 1e-14)
+  end
+end
