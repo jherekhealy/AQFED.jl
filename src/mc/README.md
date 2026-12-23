@@ -129,7 +129,10 @@ The plain Schöbel-Zhu model is simulated by `simulateScheme(rng, sz, spot, payo
 ## Discretely monitored exotics
 `DiscreteBarrierOption` (up/down, in/out), `DiscreteOneTouch` (optionally smoothed by a `UniformKernel` or `EpanechnikovKernel`
 over a given width, for stable finite difference Greeks) and `AutocallNote` (with an optional capital protection at maturity)
-are payoffs on the asset values at their observation times, usable with any model of the vectorized engine.
+are payoffs on the asset values at their observation times, usable with the models of the vectorized engine (`simulateScheme`), and
+under local volatility with `simulate(rng, model, spot, payoff, start, nSim, timestepSize)`, which draws its paths from `lvPathGen`.
+The payoff language (`AQFED.PathLib`) prices the same contracts, and any other, as rules on the paths of `lvGen` or `hestonGen`:
+see `test/mc_exotics_test.jl` for the three contracts written both ways.
 The finite difference counterparts are backward scripts (`AQFED.FDM.BackwardScript`, see `autocallScript` and `asianScript`).
 
 ## References
