@@ -40,7 +40,7 @@ ys = log.(strikes ./ forward)
 trueVol(y) = 0.2 + 0.15 * y^2 - 0.05 * y
 vols = [trueVol(y) + 0.003 * sin(37.0 * y) for y in ys]
 svi, rmse = calibrateSVISection(tte, forward, ys, vols, ones(length(ys)), aMin=-2 * maximum(vols)^2)
-fitVol = sqrt.(varianceByLogmoneyness(svi, ys) ./ tte)
+fitVol = sqrt.(varianceByLogmoneyness(svi, ys)) #varianceByLogmoneyness is the variance, not the total variance
 println("SVI slice RMSE: ", rmse)
 
 fig = Figure(size=(800, 450))

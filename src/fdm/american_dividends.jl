@@ -27,7 +27,7 @@ mutable struct AmericanFDPricer{T}
     A::Tridiagonal{T,Vector{T}}
     l::Vector{T}
     ip::Vector{T} #inverse pivots
-    pp::PPInterpolation.PP{3,T,T,Vector{T},Matrix{T},Vector{T}}
+    pp::PPInterpolation.PP{3,T,T,Vector{T},Matrix{T},Vector{T},PPInterpolation.LinearAutoExtrapolation}
 end
 
 function AmericanFDPricer(::Type{T} = Float64; nS::Int = 501, nT::Int = 365, nDev = 4, dividendPolicy::DividendPolicy = Liquidator) where {T}
