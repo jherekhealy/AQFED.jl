@@ -27,8 +27,8 @@ end
 
 const ALT_MODELS = Dict(
     "heston" => (x -> DefaultCharFunc(heston(x)), HESTON_LOW, HESTON_HIGH, sampleHeston),
-    #Bates as SVCJ without jumps in the variance: v0, κ, θ, σ, ρ, λ, mean jump, jump volatility
-    "bates" => (x -> DefaultCharFunc(SVCJParams(heston(x), promote(x[6], x[7], x[8]^2, zero(x[1]), zero(x[1]))...)),
+    #v0, κ, θ, σ, ρ, λ, mean jump E[e^J] - 1, log-jump volatility δ (mean log-jump log(1 + x[7]) - δ²/2)
+    "bates" => (x -> DefaultCharFunc(BatesParams(heston(x), promote(x[6], log1p(x[7]) - x[8]^2 / 2, x[8])...)),
         vcat(HESTON_LOW, [0.0, -0.5, 1e-3]), vcat(HESTON_HIGH, [5.0, 0.3, 0.5]),
         rng -> vcat(sampleHeston(rng), [2rand(rng), -0.25 + 0.3rand(rng), 0.02 + 0.28rand(rng)])),
     #v0, κ, θ, σ, ρ, λ, probability of an up jump, η₁ (up), η₂ (down)

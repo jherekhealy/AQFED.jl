@@ -1,0 +1,10 @@
+step,method,ms
+global,"cubic plus payoff, QR decomposition",0.680633
+global,"cubic plus payoff, regularized Cholesky",0.102785
+nodes,quicksort of the pairs,1.323081
+nodes,flashsort1 of the pairs,0.590253
+nodes,sort of the asset values alone,0.30889999999999995
+nodes,sort of a subsample of 2048 values,0.012241
+fit,"local linear, QR on sorted pairs",0.20174799999999998
+fit,"local linear, regularized Cholesky",0.047348
+fit,least-squares spline,0.424335

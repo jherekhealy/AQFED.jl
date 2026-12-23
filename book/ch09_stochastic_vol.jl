@@ -276,3 +276,41 @@ end
 
 @figure "hestonsz_volatility_path" hestonVolatilityPathFigure("hestonsz_volatility_path.csv", [("heston", "Heston"), ("schobelzhu", "Schöbel-Zhu")])
 @figure "double_heston_variance_paths" hestonVolatilityPathFigure("double_heston_variance_paths.csv", [("v1", "√v₁"), ("v2", "√v₂"), ("total", "√(v₁ + v₂)")])
+
+## time of the Heston schemes on the test cases of Andersen (Table andersen_qe_performance)
+
+# per path values of a scheme (simulateScheme without the summary statistics), for the control variate
+function hestonSchemeValues(rng, model, spot, payoff, n, cfg)
+    common = MonteCarlo._common_sim_data(model, spot, payoff, cfg)
+    pre = MonteCarlo.precompute_scheme(cfg.method, model, common)
+    st = MonteCarlo.init_scheme_state(cfg.method, Float64, payoff, n, common.nObs)
+    MonteCarlo.reset_state!(st, model, common.lnf[1])
+    MonteCarlo._evolve_scheme!(st, rng, 0, cfg.method, model, common, pre, false, 0)
+    MonteCarlo._finalize_payoffs!(st.payoffValues, payoff, st.obsPath, common.df, n)
+    return st.payoffValues
+end
+
+# call of strike 100 with the forward as control variate, 2^18 paths, 8 steps per year, one thread, best of 5 runs
+@compute "andersen_qe_performance" begin
+    cases = [(0.04, 0.5, 0.04, -0.9, 1.0, 10.0), (0.04, 0.3, 0.04, -0.5, 0.9, 15.0), (0.09, 1.0, 0.09, -0.3, 1.0, 5.0)]
+    schemes = [("Euler-FT", AQFED.MonteCarlo.FullTruncation()), ("QE", AQFED.MonteCarlo.QE()), ("QE-Long", AQFED.MonteCarlo.QELong()),
+        ("DVSS2", AQFED.MonteCarlo.DVSS2()), ("DVSS2X", AQFED.MonteCarlo.DVSS2X())]
+    n = 1 << 18
+    out = DataFrame(scheme=String[], case=Int[], time=Float64[], price=Float64[], stderr=Float64[])
+    for (name, method) in schemes, (i, (v0, κ, θ, ρ, σ, T)) in enumerate(cases)
+        model = AQFED.TermStructure.HestonModel(v0, κ, θ, ρ, σ, 0.0, 0.0)
+        payoff = MonteCarlo.ListPayoff([MonteCarlo.VanillaOption(true, k, MonteCarlo.BulletCashFlow(T, T, false, 0.0), 0.0) for k in (100.0, 0.0)])
+        cfg = MonteCarlo.GridConfig(model, [T], 1.0 / 8, method)
+        run() = begin
+            r = hestonSchemeValues(AQFED.Random.AbstractRNGSeq(AQFED.Random.Chacha8SIMD(), MonteCarlo.ndims(model, cfg)), model, 100.0, payoff, n, cfg)
+            c, f = r[1, :], r[2, :]
+            x = c .- cov(c, f) / var(f) .* (f .- 100.0)
+            mean(x), std(x) / sqrt(n)
+        end
+        run()
+        time = minimum(@elapsed(run()) for _ in 1:5)
+        price, se = run()
+        push!(out, (name, i, time, price, se))
+    end
+    writetable("ch11_andersen_qe_performance.csv", out)
+end

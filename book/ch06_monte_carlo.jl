@@ -1,17 +1,40 @@
 # Chapter 6: Monte-Carlo, theta of a vanilla and of a one-touch option.
 
+# Ratio of the standard errors of the theta of a forward contract (mu = 0), incremental over Brownian bridge, daily
+# steps over one year: the exact formula of the Wilmott article, and simulated ratios. Only W(T) matters for the forward:
+# incremental W(T) = sqrt(t1) Z1 + sqrt(T - t1) Y, shifted by delta sqrt(t1 - delta) Z1 + sqrt(T - t1) Y; bridge
+# W(T) = sqrt(T) Z1, shifted sqrt(T - delta) Z1. Pseudo-random numbers, 2^20 paths per delta, threads.
+import Random
+using Statistics: std
+function thetaRatioMC(vol, T, t1, deltas; n=2^20, seed=2018)
+    ratios = zeros(length(deltas))
+    Threads.@threads for k in eachindex(deltas)
+        rng = Random.Xoshiro(seed + k)
+        d = deltas[k]
+        di, db = zeros(n), zeros(n)
+        for j in 1:n
+            z, y = randn(rng), randn(rng)
+            s(w, t) = exp(-vol^2 * t / 2 + vol * w)
+            di[j] = s(sqrt(t1 - d) * z + sqrt(T - t1) * y, T - d) - s(sqrt(t1) * z + sqrt(T - t1) * y, T)
+            db[j] = s(sqrt(T - d) * z, T - d) - s(sqrt(T) * z, T)
+        end
+        ratios[k] = std(di) / std(db)
+    end
+    return ratios
+end
+
 @figure "theta_vanilla_variance" begin
     vol, T, t1 = 0.2, 1.0, 1.0 / 365
     dt = range(0, stop=t1, length=101)
     incremental = @. exp(vol^2 * T) * (1 + exp(-vol^2 * dt) - 2 * exp(vol^2 * (sqrt(t1 - dt) * sqrt(t1) - t1)))
     bb = @. exp(vol^2 * T) * (1 + exp(-vol^2 * dt) - 2 * exp(vol^2 * (sqrt(T - dt) * sqrt(T) - T)))
-    #ratio of the Monte-Carlo standard errors measured with 1-step paths, dt = 0.5 and 0.95 days
-    mc050, mc095 = 0.000432 / 0.000020, 0.000603 / 0.000020
-    fig = bookFigure(size=(800, 400))
-    ax = bookAxis(fig[1, 1], xlabel="dt in days", ylabel="Ratio of standard errors Incremental/BB")
-    lines!(ax, dt .* 365, sqrt.(incremental ./ bb), label="Theoretical")
-    scatter!(ax, [0.5, 0.95], [mc050, mc095], label="Monte-Carlo", color=PALETTE[2], markersize=10)
-    Legend(fig[1, 2], ax, framevisible=false)
+    deltas = collect(0.05:0.05:0.95) ./ 365
+    mc = thetaRatioMC(vol, T, t1, deltas)
+    fig = bookFigure(size=(400, 220))
+    ax = bookAxis(fig[1, 1], xlabel="δ in days", ylabel="Ratio of standard errors")
+    lines!(ax, dt[2:end] .* 365, sqrt.(incremental[2:end] ./ bb[2:end]), label="Exact")
+    scatter!(ax, deltas .* 365, mc, label="Monte-Carlo", color=PALETTE[2], markersize=9)
+    bookLegend!(ax, position=:lt)
     fig
 end
 

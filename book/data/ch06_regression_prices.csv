@@ -1,0 +1,8 @@
+regression,paths,put,straddle
+"cubic plus payoff, QR",in the money,5.299099292240234,12.45668494722238
+"cubic plus payoff, regularized Cholesky",in the money,5.302197665096335,12.45668494722238
+"cubic plus payoff, regularized Cholesky",all,5.276138893622476,12.45668494722238
+"spline 10 nodes, quantiles",all,5.297293775784675,12.621119048630755
+"local linear 10 cells, quantiles",all,5.290679243336166,12.608718310342347
+"local linear 10 cells, subsample quantiles",all,5.293552210965853,12.598897626046172
+"local linear 10 cells, equal width",all,5.288373536633443,12.167590309851853

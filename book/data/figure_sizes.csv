@@ -193,7 +193,7 @@ svi_zeliade_arb,480,400
 svi_zeliade_arb_zero,480,400
 theta_lr_onetouch,288,216
 theta_smooth_onetouch,288,216
-theta_vanilla_variance,576,288
+theta_vanilla_variance,360.0,225.0
 tsla_180615_180720_dens_bspl,480,320
 tsla_180615_180720_dens_lvgq,480,320
 tsla_180615_180720_fengler_dens,600,400
@@ -347,3 +347,4 @@ uniform_scheme_european,800,300
 vanilla_heston_slv_lv_cliquet_params20260512_particle_direct,540,540
 varswap_bad_vol,800,400
 yield_interp,576,288
+longstaff_schwartz_straddle_local,288,288

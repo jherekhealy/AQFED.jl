@@ -323,7 +323,8 @@ struct GuessModel
 end
 const SZ_MODEL = GuessModel(x -> DefaultCharFunc(SchobelZhuParams(x[1], x[2], x[3], x[5], x[4])), #ν₀, κ, θ, σ, ρ
     [1e-3, 1e-3, -0.5, 1e-3, -0.999], [1.5, 20.0, 1.5, 4.0, 0.999])
-const BATES_MODEL = GuessModel(x -> DefaultCharFunc(SVCJParams(HestonParams(x[1], x[2], x[3], x[5], x[4]), x[6], x[7], x[8]^2, zero(x[1]), zero(x[1]))),
+#mean jump k̄ = E[e^J] - 1 and log-jump volatility δ: mean log-jump log(1 + k̄) - δ²/2
+const BATES_MODEL = GuessModel(x -> DefaultCharFunc(BatesParams(HestonParams(x[1], x[2], x[3], x[5], x[4]), promote(x[6], log1p(x[7]) - x[8]^2 / 2, x[8])...)),
     [1e-4, 1e-3, 1e-4, 1e-3, -0.999, 0.0, -0.6, 1e-3], [1.5, 20.0, 1.5, 6.0, 0.999, 20.0, 0.4, 0.6]) #v₀, κ, θ, σ, ρ, λ, k̄, δ
 const DH_MODEL = GuessModel(x -> DefaultCharFunc(DoubleHestonParams(HestonParams(x[1], x[2], x[3], x[5], x[4]), HestonParams(x[6], x[7], x[8], x[10], x[9]))),
     [1e-4, 1e-3, 1e-4, 1e-3, -0.999, 1e-4, 1e-3, 1e-4, 1e-3, -0.999], [1.0, 30.0, 1.0, 6.0, 0.999, 1.0, 30.0, 1.0, 6.0, 0.999])
