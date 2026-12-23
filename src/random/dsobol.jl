@@ -1,7 +1,7 @@
 #load after ssobol.jl
 import RandomNumbers: AbstractRNG
 import Random: rand!
-import AQFED.Math: norminv
+import AQFED.Math: norminv, norminv!
 export DigitalSobolSeq, ModuloSobolSeq
 
 mutable struct DigitalSobolSeq{N} <: AbstractSeq{N}
@@ -99,12 +99,12 @@ end
 
 @inline function nextn!(s::Union{DigitalSobolSeq,ModuloSobolSeq}, points::AbstractVector{<:AbstractFloat})
     next!(s, points)
-    @. points = norminv(points)
+    norminv!(points, points)
     points
 end
 
 @inline function nextn!(s::Union{DigitalSobolSeq,ModuloSobolSeq}, dim::Int, points::AbstractVector{<:AbstractFloat})
     next!(s, dim, points)
-    @. points = norminv(points)
+    norminv!(points, points)
     points
 end

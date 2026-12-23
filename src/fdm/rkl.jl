@@ -32,6 +32,10 @@ function explicitStepSize(rhs::Tridiagonal)
 	return 2 / maxnorm
 end
 
+#the number of stages is set by the first step, and again by a later step which is longer, or with a larger operator: a step
+#shortened by an observation date just before the maturity must not set the stages of all the others.
+needsMoreStages(stepRatio, dt, rhs) = dt / explicitStepSize(rhs) > stepRatio * (1 + 1e-8)
+
 function initRKLCoeffs(dt, rhs; epsilonRKL = 0.0, rklStages = 0)
 	dtexplicit = explicitStepSize(rhs)
 	# dtexplicit = 2.442287776486202e-5 
@@ -291,6 +295,7 @@ function priceRKG2(definition::StructureDefinition,
 	end
 
 	s = 0.0
+	stepRatio = 0.0
 	local a, b, w0, w1
 	α = 1.5
 	for i ∈ 2:length(t)
@@ -303,9 +308,9 @@ function priceRKG2(definition::StructureDefinition,
 			driftDfi = 1 / forward(model, 1.0, ti)
 			driftDfip = 1 / forward(model, 1.0, tip)
 			μi = calibrateDrift(calibration, 1.0, dt, dfi, dfip, driftDfi, driftDfip, ri)
-			σi2 = (varianceByLogmoneyness(model, 0.0, tip) * tip - varianceByLogmoneyness(model, 0.0, ti) * ti) / (tip - ti)
+			σi2 = stepVariance(model, spot, Si, ti, tip)
 			@inbounds for j ∈ 2:M-1
-				s2S = σi2 * Si[j]^2
+				s2S = varianceAt(σi2, j) * Si[j]^2
 				muS = μi * Si[j]
 				s2S = conditionedVariance(varianceConditioner, s2S, muS, Si[j], Jhi[j-1], Jhi[j])
 				if ti >= τ - dt && !isnothing(eTrace)
@@ -321,7 +326,8 @@ function priceRKG2(definition::StructureDefinition,
 			sinkCoeffDown = ri
 			advectionCoeffUp = -μi * Si[end] / Jhi[end]
 			sinkCoeffUp = ri
-			if s == 0.0
+			if needsMoreStages(stepRatio, dt, rhs)
+				stepRatio = dt / explicitStepSize(rhs)
 				s, a, b, w0, w1 = initRKGCoeffs(dt, rhs, stages = 0)
 			end
 			#  v0Matrix[1:end, 1:end] = vMatrix
@@ -535,6 +541,7 @@ function priceRKC2(definition::StructureDefinition,
 	end
 
 	s = 0
+	stepRatio = 0.0
 	local a, b, w0, w1
 	for i ∈ 2:length(t)
 		ti = t[i]
@@ -546,9 +553,9 @@ function priceRKC2(definition::StructureDefinition,
 			driftDfi = 1 / forward(model, 1.0, ti)
 			driftDfip = 1 / forward(model, 1.0, tip)
 			μi = calibrateDrift(calibration, 1.0, dt, dfi, dfip, driftDfi, driftDfip, ri)
-			σi2 = (varianceByLogmoneyness(model, 0.0, tip) * tip - varianceByLogmoneyness(model, 0.0, ti) * ti) / (tip - ti)
+			σi2 = stepVariance(model, spot, Si, ti, tip)
 			@inbounds for j ∈ 2:M-1
-				s2S = σi2 * Si[j]^2
+				s2S = varianceAt(σi2, j) * Si[j]^2
 				muS = μi * Si[j]
 				s2S = conditionedVariance(varianceConditioner, s2S, muS, Si[j], Jhi[j-1], Jhi[j])
 				if ti >= τ - dt && !isnothing(eTrace)
@@ -564,7 +571,8 @@ function priceRKC2(definition::StructureDefinition,
 			sinkCoeffDown = ri
 			advectionCoeffUp = -μi * Si[end] / Jhi[end]
 			sinkCoeffUp = ri
-			if s == 0
+			if needsMoreStages(stepRatio, dt, rhs)
+				stepRatio = dt / explicitStepSize(rhs)
 				s, a, b, w0, w1 = initRKCCoeffs(dt, rhs, ep = ep, stages = stages)
 			end
 			#  v0Matrix[1:end, 1:end] = vMatrix
@@ -777,6 +785,7 @@ function priceRKL2(definition::StructureDefinition,
 	end
 
 	s = 0.0
+	stepRatio = 0.0
 	local a, b, w0, w1
 
 	for i ∈ 2:length(t)
@@ -789,10 +798,10 @@ function priceRKL2(definition::StructureDefinition,
 			driftDfi = 1 / forward(model, 1.0, ti)
 			driftDfip = 1 / forward(model, 1.0, tip)
 			μi = calibrateDrift(calibration, 1.0, dt, dfi, dfip, driftDfi, driftDfip, ri)
-			σi2 = (varianceByLogmoneyness(model, 0.0, tip) * tip - varianceByLogmoneyness(model, 0.0, ti) * ti) / (tip - ti)
+			σi2 = stepVariance(model, spot, Si, ti, tip)
 
 			@inbounds for j ∈ 2:M-1
-				s2S = σi2 * Si[j]^2
+				s2S = varianceAt(σi2, j) * Si[j]^2
 				muS = μi * Si[j]
 				s2S = conditionedVariance(varianceConditioner, s2S, muS, Si[j], Jhi[j-1], Jhi[j])
 				rhsd[j] = ((muS * (Jhi[j-1] - Jhi[j]) + s2S) / (Jhi[j] * Jhi[j-1]) + ri)
@@ -800,7 +809,8 @@ function priceRKL2(definition::StructureDefinition,
 				rhsdl[j-1] = -(s2S - muS * Jhi[j]) / (Jhi[j-1] * (Jhi[j] + Jhi[j-1]))
 			end
 			#linear or Ke-rt same thing
-			if s == 0.0
+			if needsMoreStages(stepRatio, dt, rhs)
+				stepRatio = dt / explicitStepSize(rhs)
 				s, a, b, w0, w1 = initRKLCoeffs(dt, rhs, epsilonRKL = 0.0, rklStages = stages)
 			end
 			#  v0Matrix[1:end, 1:end] = vMatrix
@@ -1043,10 +1053,10 @@ function priceExplicitEuler(definition::StructureDefinition,
 			driftDfi = 1 / forward(model, 1.0, ti)
 			driftDfip = 1 / forward(model, 1.0, tip)
 			μi = calibrateDrift(calibration, 1.0, dt, dfi, dfip, driftDfi, driftDfip, ri)
-			σi2 = (varianceByLogmoneyness(model, 0.0, tip) * tip - varianceByLogmoneyness(model, 0.0, ti) * ti) / (tip - ti)
+			σi2 = stepVariance(model, spot, Si, ti, tip)
 
 			@inbounds for j ∈ 2:M-1
-				s2S = σi2 * Si[j]^2
+				s2S = varianceAt(σi2, j) * Si[j]^2
 				muS = μi * Si[j]
 				s2S = conditionedVariance(varianceConditioner, s2S, muS, Si[j], Jhi[j-1], Jhi[j])
 				rhsd[j] = ((muS * (Jhi[j-1] - Jhi[j]) + s2S) / (Jhi[j] * Jhi[j-1]) + ri)

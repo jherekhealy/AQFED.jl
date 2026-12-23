@@ -159,22 +159,32 @@ end
     return b <= 0 ? one(b) : sqrt(b)
 end
 
+# With subsample = 0, the estimators below work on the particles sorted by x. With subsample = nₛ > 0, the particles
+# are not sorted: the nodes are the quantiles of the first nₛ particles only (a power-of-two prefix of a Sobol'
+# sequence is well distributed) and one pass over all the particles, in any order, accumulates the sums of each node.
+
 #gridSize bins of equal number of particles, the average variance of a bin applies from its first particle.
 Base.@kwdef struct BinCalculator <: LocalComponentCalculator
     gridSize::Int = 64
+    subsample::Int = 0
 end
 
-#gridSize bins of equal number of particles, Huynh rational spline of the bin average variances at the bin median particles.
+#gridSize bins of equal number of particles, Huynh rational spline of the bin average variances at a representative
+#value of each bin: its median particle (:median), the mean of its particles (:mean) or the midpoint of its range (:midpoint).
 Base.@kwdef struct BinSplineCalculator <: LocalComponentCalculator
     gridSize::Int = 16
+    subsample::Int = 0
+    representative::Symbol = :mean #no significant difference in accuracy with :median (even in the tails), cheaper without a sort
 end
 
 #non-conforming piecewise linear least squares regression on gridSize bins of equal number of particles, where a
 #segment that is not positive at its ends is replaced by the bin average.
 Base.@kwdef struct NonConformCalculator <: LocalComponentCalculator
     gridSize::Int = 32
+    subsample::Int = 0
 end
 
+#With subsample > 0, each particle adds its kernel weight to the nodes of its window [x-fEta, x+fEta].
 #Nadaraya-Watson estimator with a quartic kernel of bandwidth bandwidthFactor*h*n^(-1/5), at max(maxGridSize, gridSize*√t)
 #particle quantiles, interpolated by a Huynh rational spline of 1/E[V|x]. threshold truncates the kernel support.
 Base.@kwdef struct CompactSupportCalculator <: LocalComponentCalculator
@@ -182,6 +192,7 @@ Base.@kwdef struct CompactSupportCalculator <: LocalComponentCalculator
     maxGridSize::Int = 32
     bandwidthFactor::Float64 = 1.5
     threshold::Float64 = 1e-4
+    subsample::Int = 0
 end
 
 #local linear kernel regression with a quartic kernel at min(maxGridSize, gridSize*√t) particle quantiles, linearly
@@ -222,10 +233,17 @@ function conditionalVariance(calc::BinSplineCalculator, x::AbstractVector{T}, v:
         iNext = (k * n) ÷ gridSize
         f[k] = x[(iStart+iNext)÷2+1]
         sum = zero(T)
+        sumx = zero(T)
         for i = iStart+1:iNext
             sum += max(v[i], zero(T))
+            sumx += x[i]
         end
         e[k] = sum * gridSize / n
+        if calc.representative == :mean
+            f[k] = sumx / (iNext - iStart)
+        elseif calc.representative == :midpoint
+            f[k] = (x[iStart+1] + x[iNext]) / 2
+        end
     end
     return SplineConditionalVariance(f, e)
 end
@@ -361,6 +379,173 @@ function conditionalVariance(calc::LocalLinearCalculator, x::AbstractVector{T}, 
         ordinate[k] = e[k] - slope[k] * f[k]
     end
     return LinearConditionalVariance(f, ordinate, slope, f[m])
+end
+
+usesSort(calc::LocalComponentCalculator) = true
+usesSort(calc::Union{BinCalculator,BinSplineCalculator,NonConformCalculator,CompactSupportCalculator}) = calc.subsample <= 0
+
+#the order statistics idx(m) of the first ns particles, m = min(ns, n) (sorted, without duplicates). idx(m) are the
+#indices of the nodes of the sorted estimator among m sorted particles, so that ns = n gives the same nodes.
+function subsampleQuantiles(x::AbstractVector{T}, ns::Int, idx) where {T}
+    s = sort!(x[1:min(ns, length(x))])
+    m = length(s)
+    return unique!(T[s[clamp(i, 1, m)] for i in idx(m)])
+end
+
+#index c of the interval of z among the interior nodes q: q[c-1] <= z < q[c], with q[0] = -∞, q[m] = +∞.
+@inline function intervalIndex(l::NodeLocator, z)
+    x = l.x
+    @inbounds if z < x[1]
+        return 1
+    elseif z >= x[end]
+        return length(x) + 1
+    end
+    return locate(l, z) + 1
+end
+
+#1 + the number of nodes q[j] <= z, the same as intervalIndex
+@inline function countBelow(q::Vector{T}, z) where {T}
+    c = 1
+    @inbounds for j in eachindex(q)
+        c += z >= q[j]
+    end
+    return c
+end
+
+#count, Σx, Σx², Σv, Σxv of each interval of the interior nodes q, in one pass; the extreme particles
+function _intervalSums(q::Vector{T}, x::AbstractVector{T}, v::AbstractVector{T}) where {T}
+    m = length(q) + 1
+    S = zeros(T, 5, m)
+    l = NodeLocator(q)
+    isSmall = length(q) <= 32 #a branch-free count of the nodes below is then faster than a search
+    xMin, xMax = T(Inf), T(-Inf)
+    @inbounds for i in eachindex(x)
+        xi = x[i]
+        vi = max(v[i], zero(T))
+        c = isSmall ? countBelow(q, xi) : intervalIndex(l, xi)
+        S[1, c] += 1
+        S[2, c] += xi
+        S[3, c] += xi * xi
+        S[4, c] += vi
+        S[5, c] += xi * vi
+        xMin = min(xMin, xi)
+        xMax = max(xMax, xi)
+    end
+    return S, xMin, xMax
+end
+
+function conditionalVarianceUnsorted(calc::BinCalculator, x::AbstractVector{T}, v::AbstractVector{T}, bandwidth, sqrtTime) where {T}
+    K = min(calc.gridSize, length(x))
+    q = subsampleQuantiles(x, calc.subsample, m -> ((k * m) ÷ K + 1 for k = 1:K-1))
+    S, xMin, _ = _intervalSums(q, x, v)
+    f, e = T[], T[]
+    for c = 1:length(q)+1
+        S[1, c] > 0 || continue
+        push!(f, c == 1 ? xMin : q[c-1])
+        push!(e, S[4, c] / S[1, c])
+    end
+    f[1] = min(f[1], xMin)
+    return StepConditionalVariance(f, e)
+end
+
+function conditionalVarianceUnsorted(calc::BinSplineCalculator, x::AbstractVector{T}, v::AbstractVector{T}, bandwidth, sqrtTime) where {T}
+    K = min(calc.gridSize, length(x))
+    #boundaries at k/K, representative values at the mid-quantiles (k-1/2)/K
+    s = sort!(x[1:min(calc.subsample, length(x))])
+    m = length(s)
+    q = unique!(T[s[(k * m) ÷ K + 1] for k = 1:K-1])
+    mid = T[s[(((k - 1) * m) ÷ K + (k * m) ÷ K) ÷ 2 + 1] for k = 1:K]
+    S, xMin, xMax = _intervalSums(q, x, v)
+    f, e = T[], T[]
+    nb = length(q) + 1
+    for c = 1:nb
+        xc = if calc.representative == :mean && S[1, c] > 0
+            S[2, c] / S[1, c]
+        elseif calc.representative == :midpoint
+            ((c == 1 ? xMin : q[c-1]) + (c == nb ? xMax : q[c])) / 2
+        else
+            mid[c]
+        end
+        (S[1, c] > 0 && (isempty(f) || xc > f[end])) || continue
+        push!(f, xc)
+        push!(e, S[4, c] / S[1, c])
+    end
+    return SplineConditionalVariance(f, e)
+end
+
+function conditionalVarianceUnsorted(calc::NonConformCalculator, x::AbstractVector{T}, v::AbstractVector{T}, bandwidth, sqrtTime) where {T}
+    K = min(calc.gridSize, length(x))
+    q = subsampleQuantiles(x, calc.subsample, m -> (k * (m ÷ K) + 1 for k = 1:K-1))
+    S, xMin, xMax = _intervalSums(q, x, v)
+    t, slope, ordinate = T[], T[], T[]
+    m = length(q) + 1
+    for c = 1:m
+        n, sumx, sumx2, sumy, sumxy = S[1, c], S[2, c], S[3, c], S[4, c], S[5, c]
+        n > 0 || continue
+        xLeft = c == 1 ? xMin : q[c-1]
+        xRight = c == m ? xMax : q[c]
+        det = sumx2 * n - sumx * sumx
+        β1 = (sumxy * n - sumy * sumx) / det
+        β0 = (sumy * sumx2 - sumxy * sumx) / det
+        if !(β0 + β1 * xLeft > 0 && β0 + β1 * xRight > 0) #also catches a singular interval
+            β1 = zero(T)
+            β0 = sumy / n
+        end
+        push!(t, isempty(t) ? xMin : xLeft)
+        push!(slope, β1)
+        push!(ordinate, β0)
+    end
+    return LinearConditionalVariance(t, ordinate, slope, xMax)
+end
+
+#the particle method by scattering: each particle adds its kernel weight to the nodes within fEta of it.
+function conditionalVarianceUnsorted(calc::CompactSupportCalculator, x::AbstractVector{T}, v::AbstractVector{T}, bandwidth, sqrtTime) where {T}
+    n = length(x)
+    gridSize = trunc(Int, max(calc.maxGridSize, calc.gridSize * sqrtTime))
+    h = calc.bandwidthFactor * bandwidth * T(n)^(-T(0.2))
+    fEta = inverseQuarticKernelValue(h * calc.threshold) * h
+    f = subsampleQuantiles(x, calc.subsample, m -> (((j * (m - 1)) ÷ gridSize + ((j + 1) * (m - 1)) ÷ gridSize) ÷ 2 + 1 for j = 0:gridSize-1))
+    m = length(f)
+    num = zeros(T, m)
+    denom = zeros(T, m)
+    l = NodeLocator(f)
+    invh = 1 / h
+    if m <= 64 #all the nodes, without a branch: vectorized over the nodes
+        @inbounds for i = 1:n
+            xi = x[i]
+            vi = max(v[i], zero(T))
+            @simd for j = 1:m
+                dx = xi - f[j]
+                u = 1 - (dx * invh)^2
+                dirac = ifelse((u > 0) & (abs(dx) <= fEta), u * u * T(15 / 16) * invh, zero(T))
+                num[j] += dirac
+                denom[j] += dirac * vi
+            end
+        end
+        keep = [j for j = 1:m if denom[j] > 0 && num[j] > 0]
+        return SplineConditionalVariance(f[keep], num[keep] ./ denom[keep], isInverse=true)
+    end
+    @inbounds for i = 1:n
+        xi = x[i]
+        lo = xi - fEta
+        lo > f[m] && continue
+        j = 1
+        if lo > f[1]
+            j = locate(l, lo)
+            j += f[j] < lo
+        end
+        vi = v[i]
+        while j <= m && f[j] <= xi + fEta
+            dirac = quarticKernelValue((xi - f[j]) * invh) * invh
+            num[j] += dirac
+            if vi > 0 #the variance can be negative because of the discretization
+                denom[j] += dirac * vi
+            end
+            j += 1
+        end
+    end
+    keep = [j for j = 1:m if denom[j] > 0 && num[j] > 0]
+    return SplineConditionalVariance(f[keep], num[keep] ./ denom[keep], isInverse=true)
 end
 
 #Sorts particles (x,v) by x into preallocated buffers. Bucket sort followed by an insertion sort, linear on smooth
@@ -518,8 +703,9 @@ end
 #E[V | ln S(t) = x] estimated from all the particles at the time t.
 function estimateConditionalVariance(calculator::LocalComponentCalculator, sorter::ParticleSorter{T}, surface, x::AbstractVector{T}, v::AbstractVector{T}, t::T) where {T}
     t == 0 && return ConstantConditionalVariance(v[1]) #all the particles start at the spot
-    xs, vs = sortParticles!(sorter, x, v)
     bandwidth = sqrt(discreteLocalVarianceByLogmoneyness(surface, zero(T), zero(T), t) * max(t, T(0.25)))
+    usesSort(calculator) || return conditionalVarianceUnsorted(calculator, x, v, bandwidth, sqrt(t))
+    xs, vs = sortParticles!(sorter, x, v)
     return conditionalVariance(calculator, xs, vs, bandwidth, sqrt(t))
 end
 

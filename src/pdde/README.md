@@ -6,6 +6,7 @@ Pricing of European options in local volatility models by solving the forward (D
 - `ConstantLVG`, `ConstantBlackLVG`, `LinearBlackLVG`, `EQuadraticLVG`: local volatility functions that are piecewise constant, linear or quadratic in the state, priced by `priceEuropean` and `derivativePrice`.
 - `DiscreteLVG` and `DiscreteLogLVG`: discrete-time versions of the quadratic LVG, with cubic-spline or quadratic-Lagrange price interpolation (`CubicSplinePriceInterpolation`, `QuadraticLagrangePriceInterpolation`).
 - `ah.jl`, `ah_bspline.jl`: Andersen-Hagan one-step local volatility, including a B-spline parameterisation.
+- `sanos_dlv.jl`: SANOS calibrated by discrete local volatility (`SANOSDLVSurface`, `calibrateSANOSDLV`): one implicit Andreasen-Huge Fokker-Planck step per expiry on a single fixed graded grid convolved with a narrow lognormal kernel, fitted via Levenberg-Marquardt with an analytic Thomas-factorized Jacobian, with AH time interpolation and delayed start on $(0, T_1]$.
 - `green.jl` (`GreenAH` submodule): Green's function one-step local volatility with Chebyshev discretisation.
 - `longstep.jl`: long-step Markov chain consistent with the backward Euler (BDF1) scheme (Andreasen-Huge). `calibrateLongStepChain` implies the discrete local volatility exactly from call prices on a uniform grid; `transitionMatrix`, `priceForwardStart` (exact forward-start prices) and `LongStepSampler`/`simulateLongStep` (Monte-Carlo paths). The Heston reference for forward-start options is `VolatilityModels.priceForwardStartHeston`.
 

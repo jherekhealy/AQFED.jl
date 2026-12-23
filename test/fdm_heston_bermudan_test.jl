@@ -58,3 +58,41 @@ end
     @test isapprox(fdmPut(m, spot, K, T, [T]), 5.8387; atol=0.005)
     @test isapprox(fdmPut(m, spot, K, T, nothing), 6.1292; atol=0.005)
 end
+
+@testset "Heston PDE time steps: stencil against the sparse matrices, ADI schemes against RKG2" begin
+    FDM = AQFED.FDM
+    M, L = 31, 21 # L is not a multiple of the 8 interleaved rows
+    S = collect(range(0.0, 300.0, length=M))
+    V = collect(range(0.0, 0.8, length=L))
+    system = FDM.makeSystem("Partial Exponential Fitting", 1.0, 0.05, S, ones(M), ones(M), V, ones(L), ones(L),
+        S[2], V[2], 1.5, 0.04, 0.5, -0.7, 0.03, 0.01, false, M, L)
+    s = FDM.HestonStencil(system..., M, L)
+    A0, A1, A2 = FDM.makeSparseSystem(system..., L, M)
+    x = [sin(1.3k) + cos(0.01k^2) for k in 1:M*L]
+    y = similar(x)
+    @test FDM.mulA!(y, s, x) ≈ (A0 + A1 + A2) * x
+    @test FDM.stencil!(y, s, 0.7, x, 0.1, 2x, 0.2, 3x, 0.3, 4x, 0.4) ≈ 3.0x - 0.7 * (A0 + A1 + A2) * x
+    f = FDM.solve!(copy(x), FDM.ADIFactors(s, 0.3))
+    @test (x + 0.3 * A1 * (f + 0.3 * A2 * f) - x) + (f + 0.3 * A2 * f) ≈ x
+    # enough corrections give TR-BDF2 with exact stages
+    γ = 2 - sqrt(2)
+    B = Matrix(A0 + A1 + A2)
+    G = (one(B) + γ / 2 * B) \ (x - γ / 2 * B * x)
+    exact = (one(B) + γ / 2 * B) \ ((G - (1 - γ)^2 * x) / (γ * (2 - γ)))
+    @test FDM.step!(copy(x), FDM.HestonTRBDF2(s, corrections=(400, 400))) ≈ exact rtol = 1e-8
+
+    r, spot, K, T = 0.03, 100.0, 100.0, 1.0
+    params = HestonParams(0.04, 1.5, 0.04, -0.7, 0.5)
+    curve = t -> exp(-r * t)
+    price(method, N) = begin
+        payoff = VanillaFDM2DPayoff(T, [K], [false], [zeros(101, 51)])
+        Sg, Vg, vals = priceFDM2D(payoff, params, spot, curve, curve, N; method=method, exponentialFitting="Partial Exponential Fitting")
+        fdmGridValue(Sg, Vg, vals[1], spot, 0.04)
+    end
+    reference = price("RKG2", 800)
+    for method in ("RKG2", "HV", "TRBDF2")
+        e20, e40 = abs(price(method, 20) - reference), abs(price(method, 40) - reference)
+        @test e20 < 5e-3
+        @test 3 < e20 / e40 < 5.5 # second order
+    end
+end

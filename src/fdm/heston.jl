@@ -575,133 +575,6 @@ function updatePayoffExplicitTrans(F::Vector{T}, useDirichlet::Bool, lbValue::T,
 	end
 end
 
-function explicitStep(rij::Vector{T}, A1ilj::Vector{T}, A1ij::Vector{T}, A1iuj::Vector{T}, A2ijl::Vector{T}, A2ij::Vector{T}, A2iju::Vector{T}, F::Vector{T}, Y0::Vector{T}, M::Int, L::Int) where T
-	explicitStep(1.0, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, F, Y0, M, L)
-end
-
-function explicitStep1(a::Real, A1ilj::Vector{T}, A1ij::Vector{T}, A1iuj::Vector{T}, F::Vector{T}, Y0::Vector{T}, Y1::Vector{T}, M::Int, L::Int) where {T}
-	@inbounds for j ∈ 1:L
-		jm = (j - 1) * M
-		i = 1
-		index = i + jm
-		Y1[index] = Y0[index] - a * (A1ij[index] * F[index] + A1iuj[index] * F[index+1])
-		i = M
-		index = i + jm
-		Y1[index] = Y0[index] - a * (A1ij[index] * F[index] + A1ilj[index] * F[index-1])
-		@inbounds @simd for i ∈ 2:M-1
-			index = i + jm
-			Y1[index] = Y0[index] - a * (A1ij[index] * F[index] + A1iuj[index] * F[index+1] + A1ilj[index] * F[index-1])
-		end
-	end
-end
-
-function explicitStep2(a::Real, A2ijl::Vector{T}, A2ij::Vector{T}, A2iju::Vector{T}, F::Vector{T}, Y0::Vector{T}, Y1::Vector{T}, M::Int, L::Int) where {T}
-	@inbounds for j ∈ 1:L
-		jm = (j - 1) * M
-		i = 1
-		index = i + jm
-		Y1[index] = Y0[index]
-		i = M
-		index = i + jm
-		Y1[index] = Y0[index]
-	end
-	j = 1
-	jm = (j - 1) * M
-	@inbounds @simd for i ∈ 2:M-1
-		index = i + jm
-		Y0ij = Y0[index] - a * (A2ij[index] * F[index] + A2iju[index] * F[index+M])
-		Y1[index] = Y0ij
-	end
-	j = L
-	jm = (j - 1) * M
-	@inbounds @simd for i ∈ 2:M-1
-		index = i + jm
-		Y0ij = Y0[index] - a * (A2ij[index] * F[index] + A2ijl[index] * F[index-M])
-		Y1[index] = Y0ij
-	end
-	@inbounds for j ∈ 2:L-1
-		jm = (j - 1) * M
-		@inbounds @simd for i ∈ 2:M-1
-			index = i + jm
-
-			Y0ij = Y0[index] - a * (A2ij[index] * F[index] + A2iju[index] * F[index+M] + A2ijl[index] * F[index-M])
-			Y1[index] = Y0ij
-		end
-	end
-end
-
-
-function explicitStep(a::Real, rij::Vector{T}, A1ilj::Vector{T}, A1ij::Vector{T}, A1iuj::Vector{T}, A2ijl::Vector{T}, A2ij::Vector{T}, A2iju::Vector{T}, F::Vector{T}, Y0::Vector{T}, Y1::Vector{T}, M::Int, L::Int) where T
-	explicitStep1(a, A1ilj, A1ij, A1iuj, F, Y0, Y1, M, L)
-	explicitStep2(a, A2ijl, A2ij, A2iju, F, Y1, Y1, M, L)
-	@inbounds for j ∈ 2:L-1
-		jm = (j - 1) * M
-		@inbounds @simd for i ∈ 2:M-1
-			index = i + jm
-			Y0ij = a * rij[index] * (F[index+1+M] - F[index+1-M] + F[index-1-M] - F[index-1+M])
-			Y1[index] -= Y0ij
-		end
-	end
-end
-
-#F is the flattened (M*L) grid and lowerBound the (M, L) matrix: the column-major linear indices match.
-function enforceLowerBound(F::AbstractVector{T}, lowerBound::AbstractArray{T}, M::Int, L::Int) where {T}
-	if length(lowerBound) > 0
-		@inbounds for k ∈ eachindex(F)
-			F[k] = max(F[k], lowerBound[k])
-		end
-	end
-	return F
-end
-
-function RKGStep(
-	s::Int,
-	a::Vector{T},
-	b::Vector{T},
-	w0::Real,
-	w1::Real,
-	rij::Vector{T},
-	A1ilj::Vector{T},
-	A1ij::Vector{T},
-	A1iuj::Vector{T},
-	A2ijl::Vector{T},
-	A2ij::Vector{T},
-	A2iju::Vector{T},
-	F::Vector{T},
-	Yjm2::Vector{T},
-	Yjm::Vector{T},
-	Yj::Vector{T},
-	useDirichlet::Bool,
-	lbValue::Real,
-	lowerBound::AbstractArray{T}, 
-	M::Int,
-	L::Int,
-) where T
-	mu1b = 3 * b[2] / b[1] * w1
-	explicitStep(mu1b, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, F, Yjm, M, L)
-	updatePayoffExplicitTrans(Yjm, useDirichlet, lbValue, M, L)
-	MY0 = (Yjm - F) / mu1b
-	enforceLowerBound(Yjm, lowerBound,M,L)
-	Yjm2 .= F
-	for j ∈ 2:s
-		muu = (2 * j + 1) * b[j+1] / (j * b[j])
-		muj = muu * w0
-		mujb = muu * w1
-		gammajb = -a[j] * mujb
-		nuj = -(j + 1) * b[j+1] / (j * b[j-1])
-
-		@. Yj = muj * Yjm + nuj * Yjm2 + (1 - nuj - muj) * F + gammajb * MY0 # + mujb*MYjm
-		explicitStep(mujb, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, Yjm, Yj, Yj, M, L)
-		updatePayoffExplicitTrans(Yj, useDirichlet, lbValue, M, L)
-        enforceLowerBound(Yj, lowerBound,M,L)
-		Yjm2, Yjm = Yjm, Yjm2
-		Yjm, Yj = Yj, Yjm
-	end
-	return Yjm
-end
-
-
-
 #payoff = VanillaEuropean / VanillaAmerican / VVIX /Barrier
 function priceFDM2D(
 	payoff,
@@ -843,17 +716,18 @@ function priceFDM2D(
 				rDF = rDFi
 				gDF = gDFi
 			end
-		elseif method == "RKG2"
+		elseif method == "RKG2" || method == "HV" || method == "TRBDF2"
 			g = log(1.0 / gDF) / T
 			r = log(1.0 / rDF) / T
 			rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju = makeSystem(exponentialFitting, upwindingThreshold, dt, S, J, Jm, V, JV, JVm, hm, hl, kappa, theta, sigma, rho, r, g, useDirichlet, M, L)
-			maxnorm = maximum(abs.(A1ij[2:end-1] + A2ij[2:end-1]) + abs.(A1ilj[2:end-1] + abs.(A1iuj[2:end-1]) + abs.(A2ijl[2:end-1]) + abs.(A2iju[2:end-1]) + 4.0 .* abs.(rij[2:end-1])))
-			dtexplicit = dt / maxnorm
-			s, a, b, w0, w1 = initRKGCoeffsFromExplicitStepSize(dtexplicit, dt, stages = rklStages)
-
-			Y0 = zeros(L * M)
-			Y1 = zeros(L * M)
-			Y2 = zeros(L * M)
+			stencil = HestonStencil(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, M, L)
+			stepper = if method == "RKG2"
+				HestonRKG(stencil, stages = rklStages)
+			elseif method == "HV"
+				HestonHV(stencil)
+			else
+				HestonTRBDF2(stencil)
+			end
 			for n ∈ 1:N
 				ti -= dt
 				gDFi = forecastCurve(ti)
@@ -866,9 +740,9 @@ function priceFDM2D(
 				for iv ∈ eachindex(payoffVector)
 					F = reshape(payoffVector[iv], M * L)
 					updatePayoffExplicitTrans(F, useDirichlet, lbValue, M, L)
-					# The stages run unconstrained. On an exercise step the constraint is applied to the completed step.
+					# The stages (or ADI sweeps) run unconstrained. On an exercise step the constraint is applied to the completed step.
 					# Applying it inside the stages gave Bermudan values above the American ones when exercise was sparse.
-					F .= RKGStep(s, a, b, w0, w1, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, Y0, Y1, Y2, useDirichlet, lbValue, Float64[], M, L)
+					step!(F, stepper)
 					if exNow
 						F .= max.(F, vec(lowerBoundA[iv]))
 					end

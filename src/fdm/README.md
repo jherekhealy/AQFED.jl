@@ -10,12 +10,37 @@ Finite difference solvers for one-dimensional and multi-state option problems.
 - `priceRKL2`, `priceRKG2`, `priceRKC2`: Runge-Kutta-Legendre, Gegenbauer and Chebyshev super-time-stepping, for stiff diffusion problems with large stable steps.
 - `priceExplicitEuler`: baseline explicit scheme.
 
-## Scripted products (`payoff.jl`)
-- `BackwardScript` with `ScriptEvent`s (`on`, `jump!`, `setState!`) describes path-dependent products on a `ProductStateGrid`.
-- Ready-made scripts: `autocallScript`, `asianScript`, `volatilitySwapScript`, `discreteVolatilitySwapScript`.
+## Scripted products
+A product is written once, in the payoff language of the Monte Carlo pricers (`PathLib`), and priced backward by `PathPDE.priceBackward` under `ConstantBlackModel`, `TSBlackModel`, `LocalVolatilityModel` or `HestonModel`:
+
+```julia
+using AQFED, AQFED.PathPDE, AQFED.TermStructure
+using AQFED.PathLib: Product, on, touch, set, pay, terminate, above
+
+accumulator = Product(state=(Q=0.0,), rules=[
+    on((1:52) ./ 52) do st, m
+        out = above(m, m.S, 110.0)
+        Q = st.Q + 1 + above(m, m.S, 100.0)
+        set(Q = Q), pay(m.t, out * Q * (m.S - 100)), terminate(out)
+    end,
+    on((1:12) ./ 12) do st, m
+        set(Q = 0.0), pay(m.t, st.Q * (m.S - 100))
+    end])
+r = priceBackward(accumulator, HestonModel(0.04, 1.5, 0.04, -0.7, 0.5, 0.03, 0.01), 100.0)
+r.price, r.delta, r.gamma
+```
+
+- The grids of the state fields follow from a pilot simulation, date by date. `states=(Q=2,)` or `states=(Q=grid,)` sets them.
+- `above` is averaged over the grid cell, so barriers do not have to be on the grid. Strikes are placed on it with `points=[K]`.
+- A field that only matters through its ratio to the asset (the previous fixing of a cliquet) has no grid under Black and Heston.
+- `touch(level; dir, from, to)` is a rule monitored continuously. Ready-made: `oneTouch`, `noTouch`, `doubleTouch`, `kikoTouch`. The other products of `PathLib` (`cliquet`, `tarf`, `memoryExpress`, `asian`, ...) are monitored on their dates.
+- `bermudan` products and `seasoned` products are priced the same way. Three or more continuous fields are better priced by Monte Carlo.
+- Schemes: `:TRBDF2` (default in one dimension) and `:RKG2` (Heston, touch rules).
+
+`script.jl` has the older matrix form: `BackwardScript` with `ScriptEvent`s (`on`, `jump!`, `setState!`) acts on V(S, Q) directly. Ready-made: `autocallScript`, `asianScript`, `volatilitySwapScript`, `discreteVolatilitySwapScript`. Both `priceTRBDF2` and `priceBackward` price it.
 
 ## Other
-- `heston.jl`: finite differences for the Heston model; `american_dividends.jl`: American options with discrete dividends; `grid.jl`: grid construction; `rkl.jl`: RKL coefficients.
+- `heston.jl`: finite differences for the Heston model, with the time-stepping `method`s `"RKG2"` (explicit), `"HV"` (Hundsdorfer-Verwer ADI, the fastest) and `"TRBDF2"` (TR-BDF2 with ADI sweeps, more accurate per step) of `heston_steps.jl`; `american_dividends.jl`: American options with discrete dividends; `grid.jl`: grid construction; `rkl.jl`: RKL coefficients.
 
 ## Figure
 

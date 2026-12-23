@@ -1613,7 +1613,7 @@ function simulateIterSLV(
 	for sim in 1:nSim
 		next!(rng, u)
 
-		@. u1 = norminv(u1)
+		norminv!(u1, u1)
 
 		if withBB
 			transform!(bb, u1, z1)

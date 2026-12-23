@@ -524,9 +524,9 @@ function priceTRBDF2(definition::StructureDefinition,
             driftDfi = 1 / forward(model, 1.0, ti)
             driftDfip = 1 / forward(model, 1.0, tip)
             μi = calibrateDrift(calibration, beta, dt, dfi, dfip, driftDfi, driftDfip, ri)
-            σi2 = (varianceByLogmoneyness(model, 0.0, tip) * tip - varianceByLogmoneyness(model, 0.0, ti) * ti) / (tip - ti)
+            σi2 = stepVariance(model, spot, Si, ti, tip)
             @inbounds for j = 2:M-1
-                s2S = σi2 * Si[j]^2
+                s2S = varianceAt(σi2, j) * Si[j]^2
                 muS = μi * Si[j]
                 s2S = conditionedVariance(varianceConditioner, s2S, muS, Si[j], Jhi[j-1], Jhi[j])
                 rhsd[j] = one(T) - dt * beta / 2 * ((muS * (Jhi[j-1] - Jhi[j]) + s2S) / (Jhi[j] * Jhi[j-1]) + ri)
@@ -784,6 +784,18 @@ function applyBoundaryConditionLeft(way::Up, colIndex::Int, bcDown::Union{Dirich
     end
 end
 
+
+#variance rate over a time step: a number, or the local variance at each point of the asset grid under local volatility
+stepVariance(model, spot, Si, t0, t1) = (varianceByLogmoneyness(model, 0.0, t1) * t1 - varianceByLogmoneyness(model, 0.0, t0) * t0) / (t1 - t0)
+function stepVariance(model::LocalVolatilityModel, spot, Si, t0, t1)
+    #the smile terms of the local variance are taken at the first time given: the middle of the step, for a second order in time
+    tm = (t0 + t1) / 2
+    F = forward(model, spot, tm)
+    Smin = 1e-8 * F #the grid may start at 0, where the variance does not matter
+    return [Float64(localVarianceByLogmoneyness(model.surface, log(max(S, Smin) / F), tm, t1)) for S in Si]
+end
+varianceAt(σ2::Real, j) = σ2
+varianceAt(σ2::AbstractVector, j) = @inbounds σ2[j]
 
 abstract type DiscreteCalibration end
 struct NoCalibration <: DiscreteCalibration

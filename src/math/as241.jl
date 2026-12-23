@@ -1,4 +1,4 @@
-export norminvAS241, norminvBSMS
+export norminvAS241, norminvBSMS, norminv!
 
 const SPLIT1 = 0.425
 const SPLIT2 = 5.0
@@ -127,6 +127,61 @@ function norminvAS241(p::Float64)::Float64
 end
 
 
+
+# ---- AS241 on arrays, in two passes ----
+#
+# About 85% of uniform numbers fall in the central region |p - 1/2| <= 0.425, where AS241 is a rational function of
+# degree 7 in r = 0.180625 - (p - 1/2)^2: no logarithm and no branch. The first pass evaluates it on every element, in a
+# loop the compiler vectorizes, and counts the tail elements. The second pass recomputes those (about 15%) with the
+# scalar AS241. The values are those of norminvAS241, bit for bit, about twice as fast as the scalar function broadcast.
+
+@inline function _as241Central(p::Float64)
+    q = p - 0.5
+    r = CONST1 - q * q
+    return q * (((((((A7 * r + A6) * r + A5) * r + A4) * r + A3) * r + A2) * r + A1) * r + A0) /
+           (((((((B7 * r + B6) * r + B5) * r + B4) * r + B3) * r + B2) * r + B1) * r + 1.0)
+end
+
+function _as241TwoPass!(out::AbstractVector{Float64}, p::AbstractVector{Float64})
+    ntail = 0
+    @inbounds @simd for i in eachindex(out, p)
+        x = p[i]
+        out[i] = _as241Central(x)
+        ntail += abs(x - 0.5) > SPLIT1
+    end
+    if ntail > 0
+        @inbounds for i in eachindex(out, p)
+            x = p[i]
+            abs(x - 0.5) > SPLIT1 && (out[i] = norminvAS241(x))
+        end
+    end
+    return out
+end
+
+# the inputs of an in-place call, kept for the second pass (one buffer per task)
+function _norminvScratch(n::Int)
+    b = get!(() -> Float64[], task_local_storage(), :AQFEDnorminvScratch)::Vector{Float64}
+    length(b) < n && resize!(b, n)
+    return view(b, 1:n)
+end
+
+"""
+    norminv!(out, p)
+
+The inverse of the standard normal cumulative distribution function of each element of `p`, written in `out` (which
+may be `p`). For Float64 vectors, AS241 in two passes: the values of `norminvAS241`, faster than a broadcast.
+"""
+function norminv!(out::AbstractVector{Float64}, p::AbstractVector{Float64})
+    length(out) == length(p) || throw(DimensionMismatch("norminv!: $(length(out)) outputs for $(length(p)) inputs"))
+    if Base.mightalias(out, p)
+        s = _norminvScratch(length(p))
+        copyto!(s, p)
+        return _as241TwoPass!(out, s)
+    end
+    return _as241TwoPass!(out, p)
+end
+norminv!(out::AbstractArray{Float64}, p::AbstractArray{Float64}) = (norminv!(vec(out), vec(p)); out)
+norminv!(out::AbstractArray, p::AbstractArray) = (out .= norminv.(p); out)
 
 const BSMS_A0 = 2.5066282186077179315
 const BSMS_A1 = -18.700226003845536893

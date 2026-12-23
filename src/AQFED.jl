@@ -29,6 +29,7 @@ include("random/chacha.jl")
 include("random/chacha_simd.jl")
 include("random/mrg32k3a.jl")
 include("random/mrg63k3a.jl")
+include("random/mrg_skip.jl")
 include("random/ssobol.jl")
 include("random/burleysobol.jl")
 include("random/dsobol.jl")
@@ -98,6 +99,7 @@ include("fdm/trbdf2.jl")
 include("fdm/american_dividends.jl")
 include("fdm/log_trbdf2.jl")
 include("fdm/rkl.jl")
+include("fdm/heston_steps.jl")
 include("fdm/heston.jl")
 end
 
@@ -111,12 +113,17 @@ include("mc/barrier_payoffs.jl")
 include("mc/regression.jl")
 include("mc/black.jl")
 include("mc/heston.jl")
+include("mc/hestonlongstep.jl")
+include("mc/hestonscmc.jl")
+include("mc/hestoncjc.jl")
 include("mc/hestonpaths.jl")
 include("mc/lv.jl")
 include("mc/lvbasket.jl")
 include("mc/hestonlv.jl")
 include("mc/schobelzhu.jl")
 include("mc/hestonschemes.jl")
+include("mc/hestonqeg.jl")
+include("mc/hestonqtg.jl")
 include("mc/pathgen.jl")
 include("mc/cgmy.jl")
 include("mc/longstaff_schwartz.jl")
@@ -124,6 +131,8 @@ end
 
 # The payoff language: rules on one path (PathLib), on the generators above.
 include("payoff/path_lib.jl")
+# The same products priced backward by finite differences (PathPDE).
+include("payoff/path_pde.jl")
 
 module Collocation
 include("collocation/convex.jl") #utilities to ensure convexity of prices, and build X for collocation
@@ -179,6 +188,7 @@ include("pdde/lvg_quadratic.jl")
 include("pdde/lvg_quadratic_cmplx.jl")
 include("pdde/ah.jl")
 include("pdde/ah_bspline.jl")
+include("pdde/sanos_dlv.jl")
 include("pdde/green.jl")
 include("pdde/longstep.jl")
 end

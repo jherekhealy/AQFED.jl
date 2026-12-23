@@ -12,7 +12,10 @@ export AbstractRNGSeq, ZRNGSeq, next!, nextn!, skipTo
 # is set directly and the words before n in the block are drawn and discarded.
 @inline function skipTo!(rng::Random123.Philox4x{T}, n::Integer) where {T<:Union{UInt32,UInt64}}
     block, offset = divrem(UInt64(n), UInt64(4))
-    Random123.set_counter!(rng, (block, 0, 0, 0))
+    # a 32-bit counter word holds the low half of the block index, the next word the high half (the generator carries
+    # into it): set_counter! would otherwise truncate the index silently
+    ctr = T === UInt32 ? (block % UInt32, (block >> 32) % UInt32, 0, 0) : (block, 0, 0, 0)
+    Random123.set_counter!(rng, ctr)
     for _ in 1:offset
         rand(rng, T)
     end

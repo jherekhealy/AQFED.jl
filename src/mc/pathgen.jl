@@ -192,7 +192,7 @@ end
 
 # the bridge values of the previous block are not those of this one
 _resetBB!(::Nothing) = nothing
-_resetBB!(c::AbstractDict) = (empty!(c); nothing)
+_resetBB!(c::BBCache) = (empty!(c); nothing)
 _resetBB!(c::Union{Tuple,AbstractVector}) = (foreach(_resetBB!, c); nothing)
 
 function _fillScheme!(buf::PathBuffer, g::SchemePathGen, st, bb, cache, rng, start::Int, rows::Int)
@@ -472,12 +472,13 @@ _modelCurve(m::TSBlackModel) = m.discountCurve
 _modelCurve(m::ConstantBlackModel) = ConstantRateCurve(m.r)
 
 """
-    blackPathGen(spots, vols, r, q, correlation, dates; rate=nothing, rateCorrelation, withBB=false)
+    blackPathGen(spots, vols, r, q, correlation, dates; rate=nothing, rateCorrelation, withBB=true)
 
 Flat volatilities, a flat rate r (or the curve of `rate`) and dividend yields q, in any number type: for sensitivities.
+With Sobol' numbers the Brownian bridge (the default) reduces the error of most products; withBB=false steps in time.
 """
 function blackPathGen(spots::AbstractVector, vols::AbstractVector, r, q::AbstractVector, correlation::AbstractMatrix, dates;
-    rate=nothing, rateCorrelation=zeros(length(spots)), withBB::Bool=false)
+    rate=nothing, rateCorrelation=zeros(length(spots)), withBB::Bool=true)
     disc = rate !== nothing ? rate.curve : ConstantRateCurve(r)
     lnF(i, t) = log(spots[i]) - q[i] * t - log(discountFactor(disc, t))
     w(i, t) = vols[i]^2 * t

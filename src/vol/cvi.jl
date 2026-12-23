@@ -367,7 +367,7 @@ Keyword arguments:
   `asymptoteOrdering` (RBF): the intercepts of the asymptotes of the total variance are ordered in time, as the slopes.
 """
 function calibrateConvexVolatilitySurface(ttes::AbstractVector{T}, forwards::AbstractVector{T}, logmoneyness::AbstractVector{<:AbstractVector{T}}, vols::AbstractVector{<:AbstractVector{T}}, volSpreads::AbstractVector{<:AbstractVector{T}};
-    basis=:cvi, n::Int=15, zWing=4.0, m::Int=6, shape=nothing, bandwidth=nothing, rangeBandwidth=nothing, minBandwidth=0.0, centers=:uniform, rbfWing=0.0, linear::Bool=true, λ=0.05, λ2=0.0, butterfly::Bool=true, calendar::Bool=true, iterations::Int=30, xTol=1e-6, stopAtFeasible::Bool=false,
+    basis=:cvi, n::Int=15, perExpiryKnots::Bool=false, zWing=4.0, m::Int=6, shape=nothing, bandwidth=nothing, rangeBandwidth=nothing, minBandwidth=0.0, centers=:uniform, rbfWing=0.0, linear::Bool=true, λ=0.05, λ2=0.0, butterfly::Bool=true, calendar::Bool=true, iterations::Int=30, xTol=1e-6, stopAtFeasible::Bool=false,
     nGrid::Int=40, gridType::Symbol=:auto, marketPoints::Bool=false, pointsPerKnot::Int=3, nFar::Int=6, nFarCalendar::Int=8, nCalendar::Int=20, nCheck::Int=2001, nCheckPerKnot::Int=64, wingFactor=0.0, edgeCondition::Bool=true, gMin=1e-4, wingGMin=1e-2, wingRamp=0.25, leeMargin=1e-2, ridge=1e-10, exchange::Int=25, solver::Symbol=:auto, method::Symbol=:feasible, calendarMargin=1e-3, trackIterations::Bool=false, wingConvexity::Bool=false, asymptoteOrdering::Bool=false, convexVariance::Bool=false, qpTolerance=1e-6, precondition::Bool=false, qpStats=nothing, roughness=nothing, warmStart::Int=1, verbose::Bool=false) where {T}
     nExp = length(ttes)
     #the multiquadric is smoothed by the roughness penalty by default, with a bandwidth equal to the spacing of the centers
@@ -380,9 +380,11 @@ function calibrateConvexVolatilitySurface(ttes::AbstractVector{T}, forwards::Abs
     #minimum calendar spread at the constraint points: a fraction of that of the flat surface v = σ̄²
     calendarMin = [calendarMargin * (ttes[j+1] - ttes[j]) * σbar2 for j = 1:nExp-1]
     makeBasis = if basis == :cvi
-        (tte, ys, atmVol) -> makeCVIBasis(tte, ys, atmVol, n=n, zWing=zWing)
+        #perExpiryKnots: at most N - 2 knots for an expiry with N quotes (instead of the n given for all the expiries)
+        (tte, ys, atmVol) -> makeCVIBasis(tte, ys, atmVol, n=(perExpiryKnots ? max(2, min(n, length(ys) - 2)) : n), zWing=zWing)
     elseif basis == :rbf
-        (tte, ys, atmVol) -> makeMultiquadricBasis(tte, ys, atmVol, m=m, shape=something(shape, 1.0), bandwidth=bandwidth, rangeBandwidth=rangeBandwidth, minBandwidth=minBandwidth, centers=centers, linear=linear, zWing=rbfWing)
+        #perExpiryKnots: at most N - 2 centers for an expiry with N quotes
+        (tte, ys, atmVol) -> makeMultiquadricBasis(tte, ys, atmVol, m=(perExpiryKnots ? max(2, min(m, length(ys) - 2)) : m), shape=something(shape, 1.0), bandwidth=bandwidth, rangeBandwidth=rangeBandwidth, minBandwidth=minBandwidth, centers=centers, linear=linear, zWing=rbfWing)
     else
         basis
     end

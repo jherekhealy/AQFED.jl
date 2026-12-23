@@ -503,8 +503,8 @@ end
 
     # Set counter to the requested block.
     r.v[4] = (
-        UInt32(block),
-        UInt32(block >> 32),
+        block % UInt32,
+        (block >> 32) % UInt32,
         r.v[4][3],
         r.v[4][4],
     )
@@ -608,8 +608,8 @@ end
     offset = n & UInt64(0x0f)
 
     r.v[4] = (
-        UInt32(block),
-        UInt32(block >> 32),
+        block % UInt32,
+        (block >> 32) % UInt32,
         r.v[4][3],
         r.v[4][4],
     )

@@ -80,7 +80,7 @@ end
         max(100.0 - m.S, 0.0), (1.0, x, x^2, x^3, v, v * x, v^2)
     end)
     a = NL.priceBermudan(Digital(), berm, hestonGen(hm, 100.0, exD), 40_000; qmc=true)
-    b = NL.priceBermudan(Digital(), berm, MC.schemePathGen(hm, 100.0, exD), 40_000; qmc=true)
+    b = NL.priceBermudan(Digital(), berm, MC.schemePathGen(hm, 100.0, exD; withBB=true), 40_000; qmc=true)
     @test a[1] == b[1]
     put = NL.bermudanBasket(exDates=exD, weights=[1.0], strike=100.0, isCall=false)
     g = MC.blackPathGen([100.0], [0.2], 0.03, [0.0], ones(1, 1), exD; rate=MC.HullWhite1F(0.1, 0.01, ConstantRateCurve(0.03)))
@@ -128,6 +128,22 @@ end
             println("  Enzyme failed: ", first(sprint(showerror, err), 300))
             @test_broken false
         end
+    end
+end
+# The Brownian bridge of the generators (on by default) with Sobol' numbers: the same price within the Monte-Carlo
+# error, and a smaller spread over the scramblings on an Asian option.
+@testset "Brownian bridge with Sobol' numbers" begin
+    asian = Book([NL.asian(obs=collect(1:12) ./ 12, strike=100.0)])
+    R, m = 16, 2^12
+    spread = Dict{Bool,Float64}()
+    for (name, mk) in (("lognormal", bb -> MC.blackPathGen([100.0], [0.2], 0.03, [0.0], ones(1, 1), asian.ds; withBB=bb)),
+        ("Heston FT", bb -> hestonGen(hm, 100.0, asian.ds; dt=1 / 48, withBB=bb)))
+        P = Dict(bb => [priceBook(asian, mk(bb), m; seed=s, qmc=true)[1][1] for s in 1:R] for bb in (false, true))
+        se = sqrt(var(P[false]) / R + var(P[true]) / R)
+        println("Asian, $name: without bridge ", mean(P[false]), " sd ", std(P[false]), ", with bridge ", mean(P[true]),
+            " sd ", std(P[true]))
+        @test abs(mean(P[true]) - mean(P[false])) < 4se
+        @test std(P[true]) < std(P[false]) / 1.5
     end
 end
 end # module

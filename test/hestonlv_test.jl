@@ -34,13 +34,28 @@ end
         (MC.NonConformCalculator(gridSize=128), (0.045716912167483456, 0.03987620066329866, 0.035865978450933776)),
         (MC.NonConformCalculator(gridSize=32), (0.04606074394732107, 0.039513403301103672, 0.035492684404927796)),
         (MC.CompactSupportCalculator(gridSize=1, maxGridSize=32, bandwidthFactor=1.5, threshold=1e-4), (0.045917210957239739, 0.039513174400632158, 0.035513221109574382)),
-        (MC.BinSplineCalculator(gridSize=16), (0.046054389048761711, 0.039504471461601583, 0.035441598958932022))]
+        (MC.BinSplineCalculator(gridSize=16, representative=:median), (0.046054389048761711, 0.039504471461601583, 0.035441598958932022))]
     for (calc, values) in refs
         f = MC.conditionalVariance(calc, x, v, 0.2, sqrt(2.0))
         for (z, ref) in zip((-0.1, 0.011, 0.12), values)
             @test isapprox(f(z), ref, rtol=1e-14)
         end
         @test f(-1.0) == f(x[1]) && f(1.0) == f(x[end]) #flat extrapolation
+    end
+    #without the sort: the nodes from all the particles give the same bins and regressions, from the first 2048 nearly
+    perm = [((i * 7919) % n) + 1 for i = 0:n-1] #a shuffle of the particles
+    xu, vu = x[perm], v[perm]
+    #(the sorted bins divide by n/K, the unsorted ones by the number of particles of the bin)
+    for (sorted, unsorted, tol) in ((MC.BinCalculator(gridSize=64), MC.BinCalculator(gridSize=64, subsample=n), 5e-4),
+        (MC.BinSplineCalculator(gridSize=16), MC.BinSplineCalculator(gridSize=16, subsample=n), 1e-14),
+        (MC.NonConformCalculator(gridSize=32), MC.NonConformCalculator(gridSize=32, subsample=n), 1e-12),
+        (MC.NonConformCalculator(gridSize=128), MC.NonConformCalculator(gridSize=128, subsample=n), 1e-12),
+        (MC.CompactSupportCalculator(maxGridSize=32), MC.CompactSupportCalculator(maxGridSize=32, subsample=n), 1e-3),
+        (MC.NonConformCalculator(gridSize=32), MC.NonConformCalculator(gridSize=32, subsample=2048), 5e-3))
+        @test !MC.usesSort(unsorted) && MC.usesSort(sorted)
+        f = MC.conditionalVariance(sorted, x, v, 0.2, sqrt(2.0))
+        g = MC.conditionalVarianceUnsorted(unsorted, xu, vu, 0.2, sqrt(2.0))
+        @test maximum(abs(f(z) - g(z)) for z in range(-0.2, 0.2, length=81)) < tol
     end
     f = MC.conditionalVariance(MC.LocalLinearCalculator(), x, v, 0.2, sqrt(2.0))
     @test all(z -> isapprox(f(z), 0.04 + 0.1z^2 - 0.05z, atol=5e-4), (-0.1, 0.0, 0.1))
@@ -60,7 +75,7 @@ end
     config = MC.GridConfig(model, [tte], 1.0 / 100, MC.QE(withBB=true, withMartingale=false))
     nd = MC.ndims(model, config)
     sobol() = ScrambledSobolSeq(nd, n, Owen(30, ScramblingRngAdapter(Blabla8())))
-    for calculator in (MC.NonConformCalculator(gridSize=32), MC.CompactSupportCalculator(maxGridSize=32))
+    for calculator in (MC.NonConformCalculator(gridSize=32), MC.CompactSupportCalculator(maxGridSize=32), MC.CompactSupportCalculator(maxGridSize=32, subsample=2048))
         leverage = MC.calibrateLeverage(ScrambledSobolSeq(nd, n, Owen(30, ScramblingRngAdapter(Blabla8(UInt64[1, 2, 3, 4])))), model, 1.0, config, n, calculator=calculator)
         for strike in (0.75, 1.0, 1.41) #the model reproduces the vanilla options of the surface
             isCall = strike >= 1.0

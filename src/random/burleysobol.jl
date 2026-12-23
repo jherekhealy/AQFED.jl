@@ -22,7 +22,7 @@
 # does not depend on a requested power-of-two sample count.
 
 import Random: rand!, AbstractRNG
-import AQFED.Math: norminv
+import AQFED.Math: norminv, norminv!
 
 export BurleySobolSeq, next!, skip!, skipTo!, nextn!
 
@@ -349,12 +349,12 @@ end
 
 @inline function nextn!(s::BurleySobolSeq, points::AbstractVector{<:AbstractFloat})
 	next!(s, points)
-	@. points = norminv(points)
+	norminv!(points, points)
 end
 
 @inline function nextn!(s::BurleySobolSeq,  dim::Int, points::AbstractVector{<:AbstractFloat})
 	next!(s, dim, points)
-	@. points = norminv(points)
+	norminv!(points, points)
 end
 # ---------------------------------------------------------------------------
 # Convenience aliases

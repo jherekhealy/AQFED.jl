@@ -1,4 +1,4 @@
-import AQFED.Math: norminv
+import AQFED.Math: norminv, norminv!
 import ForwardDiff
 
 import AQFED.TermStructure: HestonModel, DoubleHestonModel, SchobelZhuModel, discountFactor, forward, PiecewiseConstantFunction, HaganHestonPiecewiseParams, Curve
@@ -486,7 +486,7 @@ function simulateIter(
 
     for sim in 1:nSim
         next!(rng, u)
-        @. u1 = norminv(u1)
+        norminv!(u1, u1)
 
         if withBB
             transform!(bb, u1, z1)
@@ -626,8 +626,8 @@ function simulateIter(
 
     for sim in 1:nSim
         next!(rng, u)
-        @. u1 = norminv(u1)
-        @. u3 = norminv(u3)
+        norminv!(u1, u1)
+        norminv!(u3, u3)
 
         if withBB
             transform!(bb, u1, z1)
@@ -716,7 +716,7 @@ function simulateIter(
 
     for sim in 1:nSim
         next!(rng, u)
-        @. u1 = norminv(u1)
+        norminv!(u1, u1)
 
         if withBB
             transform!(bb, u1, z1)
@@ -1087,7 +1087,7 @@ function simulateIter(
     for sim in 1:nSim
 
         next!(rng, u)
-        @. u1 = norminv(u1)
+        norminv!(u1, u1)
 
         if withBB
             transform!(bb, u1, w)

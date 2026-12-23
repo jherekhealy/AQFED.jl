@@ -16,6 +16,8 @@ const mrg32norm = 0x1.000000d00000bp-32
 mutable struct MRG32k3a <: AbstractRNG{UInt32}
     s::NTuple{6,Int64} #The seeds for s[1:3] must be integers in [0, m1 - 1] and not all 0.
     #The seeds for s[4:6] must be integers in [0, m2 - 1] and not all 0.
+    s0::NTuple{6,Int64}  # the seed, origin of skipTo!
+    MRG32k3a(s::NTuple{6,Int64}) = new(s, s)
 end
 
 function MRG32k3a()

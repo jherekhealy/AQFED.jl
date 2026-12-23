@@ -15,7 +15,8 @@ const OneOverSqrtTwo = 1 / sqrt(2)
 
 # normcdf(z::Real) =  normcdfCody(z) #
 normcdf(z::Float64) = erfc(-z * OneOverSqrtTwo) / 2
-norminv(z::Float64) = -sqrt2 * erfcinv(2 * z)
+# AS241 (Wichura, 1988), accurate to about 1e-16, faster than erfcinv (vectors: norminv! in two passes)
+norminv(z::Float64) = norminvAS241(z)
 
 normcdf(z::T) where {T} = erfc(-z / sqrt(T(2))) / 2
 norminv(z::T) where {T} = -sqrt(T(2)) * erfcinv(2 * z)

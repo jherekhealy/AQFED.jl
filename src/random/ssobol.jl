@@ -1,5 +1,5 @@
 #import Random: rand!
-import AQFED.Math: norminv
+import AQFED.Math: norminv, norminv!
 import Random: rand!, AbstractRNG
 export AbstractSeq, ScrambledSobolSeq, next!, nextn!, scramble, skip!, skipTo!
 export Owen, FaureTezuka, OwenFaureTezuka, NoScrambling, Burley, Digital
@@ -436,13 +436,13 @@ end
 #next set of normal numbers
 @inline function nextn!(s::ScrambledSobolSeq, points::AbstractVector{<:AbstractFloat})
 	next!(s, points)
-	@. points = norminv(points)
+	norminv!(points, points)
 end
 
 #next set of normal numbers
 @inline function nextn!(s::ScrambledSobolSeq,  dim::Int, points::AbstractVector{<:AbstractFloat})
 	next!(s, dim, points)
-	@. points = norminv(points)
+	norminv!(points, points)
 end
 
 @inline function sobol_coordinate_at(
