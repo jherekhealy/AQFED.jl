@@ -14,6 +14,21 @@ import AQFED.TermStructure:
 using CharFuncPricing
 #the studies formerly in this file (generator comparisons, VVIX, variance paths) are in book/legacy/mc_study.jl
 
+@testset "Convergence" begin
+    values = randn(MersenneTwister(1), 2, 1000)
+    meanAndError(x) = (m = sum(x) / length(x); (m, sqrt(sum(abs2, x .- m) / (length(x) - 1) / length(x))))
+    #one payoff, or one per row
+    results = [AQFED.MonteCarlo.mc_convergence_detailed(values[1, :]); AQFED.MonteCarlo.mc_convergence_detailed(values)]
+    for (r, k) in zip(results, (1, 1, 2))
+        @test r.samples == [128, 256, 512, 1000]
+        for (i, n) in enumerate(r.samples)
+            @test all((r.means[i], r.stderrs[i]) .≈ meanAndError(values[k, 1:n]))
+        end
+    end
+    @test AQFED.MonteCarlo.mc_convergence_detailed(values[1, 1:256]).samples == [128, 256]
+    @test AQFED.MonteCarlo.mc_convergence_detailed(values[1, 1:100]).samples == [100]
+end
+
 @testset "BlackSim" begin
     model = ConstantBlackModel(1.0, 0.0, 0.0)
     spot = 1.0

@@ -1184,76 +1184,31 @@ function last_stat(v::Vector{MCConvergenceResult})
     return ([r.means[end] for r in v], [r.stderrs[end] for r in v])
 end
 
-@inline function mc_convergence_detailed(payoffValues::AbstractVector;
-    min_pow=2^7)
-    n = length(payoffValues)
-    max_pow = floor(Int, log2(n))
+"""
+    mc_convergence_detailed(payoffValues; min_pow=7)
 
+Mean and standard error of the payoff on the first `2^k` paths, for each `k >= min_pow`, and finally on all the paths.
+`payoffValues` has one entry per path, or one row per payoff and one column per path: the result is then a vector, with one element per payoff.
+"""
+function mc_convergence_detailed(payoffValues::AbstractVector; min_pow::Int=7)
+    n = length(payoffValues)
+    samples = [2^pow for pow in min_pow:floor(Int, log2(n))]
+    if isempty(samples) || samples[end] < n
+        push!(samples, n)
+    end
     means = Float64[]
     stderrs = Float64[]
-    samples = Int[]
-    n_samples = 0
-    for pow in min_pow:max_pow
-        n_samples = 2^pow
-        if n_samples <= n
-            subset = @view payoffValues[strike_idx, 1:n_samples]
-            m = mean(subset)
-            s = stdm(subset, m) / sqrt(n_samples)
-            push!(means, m)
-            push!(stderrs, s)
-            push!(samples, n_samples)
-        end
-    end
-
-    if n_samples < n
-        n_samples = n
+    for n_samples in samples
         subset = @view payoffValues[1:n_samples]
         m = mean(subset)
-        s = stdm(subset, m) / sqrt(n_samples)
         push!(means, m)
-        push!(stderrs, s)
-        push!(samples, n_samples)
+        push!(stderrs, stdm(subset, m) / sqrt(n_samples))
     end
     return MCConvergenceResult(means, stderrs, samples)
 end
 
-@inline function mc_convergence_detailed(payoffValues::AbstractMatrix;
-    min_pow=2^7)
-    n_strikes, n_samples = size(payoffValues)
-    max_pow = floor(Int, log2(n_samples))
-
-    results = Vector{MCConvergenceResult}()
-
-    for strike_idx in 1:n_strikes
-        means = Float64[]
-        stderrs = Float64[]
-        samples = Int[]
-        n_samp = 0
-        for pow in 7:max_pow
-            n_samp = 2^pow
-            if n_samp <= n_samples
-                subset = @view payoffValues[strike_idx, 1:n_samp]
-                m = mean(subset)
-                s = stdm(subset, m) / sqrt(n_samp)
-                push!(means, m)
-                push!(stderrs, s)
-                push!(samples, n_samp)
-            end
-        end
-        if n_samp < n_samples
-            n_samp = n_samples
-            subset = @view payoffValues[strike_idx, 1:n_samples]
-            m = mean(subset)
-            s = stdm(subset, m) / sqrt(n_samples)
-            push!(means, m)
-            push!(stderrs, s)
-            push!(samples, n_samples)
-        end
-        push!(results, MCConvergenceResult(means, stderrs, samples))
-    end
-
-    return results
-end
+mc_convergence_detailed(payoffValues::AbstractMatrix; min_pow::Int=7) =
+    [mc_convergence_detailed(view(payoffValues, k, :), min_pow=min_pow) for k in axes(payoffValues, 1)]
 
 @inline function _obs_indices(genTimes, specTimes; atol=1e-8)
     obsIdx = Vector{Int}(undef, length(specTimes))
