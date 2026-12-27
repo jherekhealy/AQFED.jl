@@ -220,6 +220,7 @@ include("vol/fx_calibration.jl")
 include("vol/heston_cliquet_calibration.jl")
 include("vol/heston_forward_start.jl")
 include("vol/american_calibration.jl")
+include("vol/american_chain.jl")
 end
 
 

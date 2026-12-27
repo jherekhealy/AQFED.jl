@@ -61,6 +61,45 @@ The pricer is generic: any type implementing `priceAmerican(p, market, isCall, s
 for example `JuZhongPricer()` for the carry calibration when no dividend goes ex before the maturity (`carryPricer` keyword).
 A full example on AAPL option chains is in `test/american_calibration_test.jl`.
 
+# Forwards, rates and volatilities of a whole chain
+`calibrateAmericanChain` (in `VolatilityModels`) removes the early exercise premium from the put-call parity, over several maturities. At each strike K,
+the volatility of the out-of-the-money option prices both options, and gives the forward implied by this strike
+
+    F_K = K + (C - P - [A_C - A_P - B (F - K)]) / B
+
+with C, P the mid prices, A_C, A_P the American model prices, B the discount factor and F the current forward. The forward is a robust mean of the F_K
+(weights 1/spread², outliers removed by Tukey's biweight), over the strikes within half a standard deviation. The premium is updated until F does not move.
+This needs no European price, so that discrete dividends are allowed. The premium of an option assumes a constant volatility.
+
+The discount rate and the growth rate are separate. The growth rate is free at each maturity, and the discount rate is
+- given by a curve: `discount = τ -> zeroRate(τ)`, the best choice,
+- tied to the growth rate: `borrow = 0.0` for a stock whose dividends are all in the market and without borrow cost: this gives a discount curve,
+- or fitted to the slopes of the parity, one rate for the chain (default). The slopes of short maturities are noisy, and each is weighted by its precision.
+
+Example on two maturities of AAPL, with known proportional dividends (run from the `test` directory):
+```julia
+using AQFED, AQFED.TermStructure, AQFED.VolatilityModels
+include("american_calibration_data.jl") #loadAmericanSection, aaplDividends
+files = ("aapl_20160212_20160304.csv", "aapl_20160212_20180119.csv")
+sections = [loadAmericanSection(joinpath("data", "american", f))[1] for f in files]
+market = DiscreteDividendMarket(93.7, 0.0114, 0.0114, aaplDividends(Date(2016, 2, 12), 93.7))
+chain = calibrateAmericanChain(sections, market, discount = τ -> 0.0114)
+for (o, vols) in zip(chain.forwards, chain.vols)
+    println("τ=", round(o.τ, digits = 3), " F=", round(o.forward, digits = 3), " ± ", round(o.stderr, digits = 3), " μ=", round(100o.market.μ, digits = 2), "% rejected ", o.rejected)
+    smile = [(v.strike, otmVolatility(v, o.forward)[1]) for v in vols] #out-of-the-money volatilities of the mid prices
+end
+```
+Example on a chain without discrete dividends, priced here with r=4% and μ=3%. The rate is fitted, and the pricer is Andersen-Lake (`AndersenLakePricer`):
+```julia
+import AQFED.American: priceAmerican
+model = DiscreteDividendMarket(100.0, 0.04, 0.03)
+quoted(isCall, K, τ) = (p = priceAmerican(AndersenLakePricer(), model, isCall, K, τ, 0.3 - 0.1log(K / 100)); (p - 0.05, p + 0.05))
+sections = [AmericanOptionSection(100.0, τ, [AmericanOptionQuote(K, quoted(true, K, τ)..., 1.0, quoted(false, K, τ)..., 1.0) for K in 80.0:5.0:125.0]) for τ in (0.5, 1.0, 2.0)]
+chain = calibrateAmericanChain(sections, DiscreteDividendMarket(100.0, 0.02, 0.02))
+[(o.forward, o.market.r, o.market.μ) for o in chain.forwards] #r=0.04, μ=0.03
+```
+Use `spot = nothing` when the spot was not recorded at the same time as the options: it is then the discounted forward of the first maturity.
+
 ## Figure
 
 ![American put (Ju-Zhong approximation) and European put on a ](../../resources/images/american_put_prices.png)

@@ -14,6 +14,7 @@ Smile and surface models fitted to market implied volatilities or option prices.
 
 ## American options
 - `american_calibration.jl`: calibrates carry and ATM volatilities for American option sections from quotes, via `calibrateAmericanSection`, `calibrateCarryAndATMVols` and `americanImpliedVolatility`.
+- `american_chain.jl`: forwards, discount and growth rates, and volatilities of a whole chain with several maturities, via `calibrateAmericanChain` and `impliedAmericanForwards` (see the [American README](../american/README.md)).
 
 ## Other
 - `QuadraticLVForwardPDE` and `calibrateQuadraticLVTermStructure`: quadratic local volatility term-structure fit by forward PDE.
