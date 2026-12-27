@@ -2,6 +2,7 @@
 # A = A0 + A1 + A2 = -dt L is the system of makeSystem: A0 mixed derivative, A1 spot direction, A2 variance direction.
 #
 #   HestonRKG     Runge-Kutta-Gegenbauer of order 2, explicit. One pass over the grid per stage.
+#   HestonEuler   Implicit Euler with a sparse LU factorization, for reference.
 #   HestonHV      Hundsdorfer-Verwer ADI with θ = 1 - √2/2. In one dimension its stability function is the one of TR-BDF2.
 #   HestonTRBDF2  TR-BDF2 where each stage is solved by a fixed number of ADI corrections,
 #                 x ← x + (I + θA2)⁻¹(I + θA1)⁻¹ (b - (I + θA) x),  θ = 1 - √2/2.
@@ -256,4 +257,23 @@ function step!(F, p::HestonTRBDF2)
 		_correct!(F, H, θ, p, E)
 	end
 	return F
+end
+
+# Implicit Euler with a sparse LU factorization, of order 1
+struct HestonEuler{T}
+	lu::T
+end
+HestonEuler(system, M::Int, L::Int) = HestonEuler(lu(I + sum(makeSparseSystem(system..., L, M))))
+step!(F, p::HestonEuler) = ldiv!(F, p.lu, copy(F))
+
+const HESTON_METHODS = ("RKG2", "HV", "TRBDF2", "EU")
+
+# Time stepper for the output of makeSystem
+function hestonStepper(method, system, M::Int, L::Int; stages = 0)
+	method == "EU" && return HestonEuler(system, M, L)
+	stencil = HestonStencil(system..., M, L)
+	method == "RKG2" && return HestonRKG(stencil, stages = stages)
+	method == "HV" && return HestonHV(stencil)
+	method == "TRBDF2" && return HestonTRBDF2(stencil)
+	throw(ArgumentError("unknown method \"$method\", use one of $(join(HESTON_METHODS, ", "))"))
 end

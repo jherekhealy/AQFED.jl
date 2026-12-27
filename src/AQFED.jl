@@ -99,7 +99,10 @@ include("fdm/trbdf2.jl")
 include("fdm/american_dividends.jl")
 include("fdm/log_trbdf2.jl")
 include("fdm/rkl.jl")
+include("fdm/heston_grid.jl")
 include("fdm/heston_steps.jl")
+include("fdm/payoff_smoothing.jl")
+include("fdm/heston_payoffs.jl")
 include("fdm/heston.jl")
 end
 

@@ -412,6 +412,16 @@ function nextDensity(s::GreenStep, tab::StepTable, prev::Density)
     Density(tab.edges, n, tab.nodes, [lpAll[(k-1)*n+1:k*n] for k in eachindex(tab.nodes)])
 end
 #--- prices from a density: exact integrals of the positive density (out of the money: calls above the forward)
+"""
+the part of the mean beyond z, where the density is a power: p e^{2z}/(-r), r the slope of ln p e^{2z}. It counts only when the
+range stops at the largest numbers, before the mean has decayed (rates r of about -0.01)
+"""
+function meanTail(d::Density, z)
+    f(x) = extendedLogDensity(d, x) + 2x
+    r = f(z) - f(z - 1); v = f(z)
+    r < 0 && v > -60 ? exp(v) / -r : 0.0
+end
+farTail(d::Density) = d.edges[end] > 100 ? meanTail(d, d.edges[end]) : 0.0
 "out-of-the-money price at the strike K/F = exp(zk)"
 function otmPrice(d::Density, zk)
     x, w, _ = gauss(d.n)
@@ -432,7 +442,7 @@ function otmPrice(d::Density, zk)
             total += h * w[j] * exp(logDensity(d, ζ) + ζ) * (call ? X - K : K - X)
         end
     end
-    total
+    call ? total + farTail(d) : total
 end
 "mass and mean of a density"
 function moments(d::Density)
@@ -441,7 +451,7 @@ function moments(d::Density)
         h = (d.edges[s+1] - d.edges[s]) / 2; ζ = d.nodes[s][j]; f = h * w[j] * exp(d.lp[s][j] + ζ)
         m0 += f; m1 += f * exp(ζ)
     end
-    m0, m1
+    m0, m1 + farTail(d)
 end
 "implied volatility from an out-of-the-money price at log-moneyness y"
 otmVol(price, y, T) = impliedVolatilityThiophene(y >= 0, max(price, 1e-300), 1.0, exp(y), T, 1.0)
@@ -872,9 +882,14 @@ the floor `wingFloor` on the wings (capped at the flat-smile local volatility, a
 calibrateBSplineAHSurface) and the C3 condition at the forward on the first step (`c3`). `substeps` implicit steps per
 interval (two or more: no C3 condition). N and n are the Chebyshev and Gauss orders (within 2e-4 basis point of a much
 finer resolution at the defaults); the Jacobian is analytic (`jacobian=:ad` for automatic differentiation).
+
+`method=:sweep` (default) is the calibration of green_sweep.jl: the same model, by positive sweeps and an adaptive mesh, with
+exact bounds, about 15 times faster. `knotSpacing=0.4, penalty=1e-3, lookAhead=true, wingFloor=0.0` regularizes it
+(recommended for wide, noisy or dense quotes, see calibrateGreenSweep). `method=:log` is the original one, with the options `substeps`, `jacobian`, `N`, `sub`,
+`optimizer`, which select it when given.
 """
 function calibrateGreenAHSurface(ttes::AbstractVector, forwards::AbstractVector, strikes::AbstractVector{<:AbstractVector},
-    callPrices::AbstractVector{<:AbstractVector}, weights::AbstractVector{<:AbstractVector}; kw...)
+    callPrices::AbstractVector{<:AbstractVector}, weights::AbstractVector{<:AbstractVector}; method=nothing, kw...)
     ys = [log.(strikes[i] ./ forwards[i]) for i in eachindex(ttes)]
     vols = map(eachindex(ttes)) do i
         map(eachindex(ys[i])) do j
@@ -883,6 +898,9 @@ function calibrateGreenAHSurface(ttes::AbstractVector, forwards::AbstractVector,
             x >= 1 ? impliedVolatilityThiophene(true, max(c, 1e-300), 1.0, x, ttes[i], 1.0) :
             impliedVolatilityThiophene(false, max(c - (1 - x), 1e-300), 1.0, x, ttes[i], 1.0)
         end
+    end
+    if something(method, any(k -> haskey(kw, k), (:substeps, :jacobian, :N, :sub, :optimizer)) ? :log : :sweep) == :sweep
+        return calibrateGreenSweep(collect(Float64, ttes), ys, vols; weights=weights, kw...)
     end
     calibrateGreenVols(collect(Float64, ttes), ys, vols; weights=weights, kw...)
 end
@@ -921,4 +939,5 @@ The Dupire local volatility 2∂ₜc/(x²∂ₓₓc) of the surface at the time 
 expiries as at them (at Tᵢ, the limit from the left; just after Tᵢ₋₁, σᵢ).
 """
 greenDupireLocalVolatility(s::GreenAHSurface, t, ys) = dupireAtTime(s, t, collect(ys))
+include("green_sweep.jl")
 end

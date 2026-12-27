@@ -1,3 +1,4 @@
+# Finite differences for the Heston model: the discrete system and the pricer priceFDM2D.
 using CharFuncPricing
 using Distributions
 using LinearAlgebra
@@ -5,296 +6,10 @@ using SparseArrays
 using PPInterpolation
 using Dierckx #2D Spline
 
-mutable struct VanillaFDM2DPayoff
-	maturity::Float64
-	strikes::Vector{Float64}
-	isCall::Vector{Bool}
-	value::Vector{Matrix{Float64}} #strike, value(S,V)
-end
+const EXPONENTIAL_FITTINGS = ("None", "Partial Exponential Fitting", "UpwindingThreshold", "Full", "FullUpwind", "Foulon", "OSullivan")
 
-currentValue(p::VanillaFDM2DPayoff) = p.value
-lastEvaluationTime(p::VanillaFDM2DPayoff) = p.maturity
-lowerBound(p::VanillaFDM2DPayoff, index, F) = zeros(size(F))
-
-function evaluateFDM2DPayoff(p::VanillaFDM2DPayoff, t, axis1, axis2)
-	if t == p.maturity
-		for (iStrike, strike) ∈ enumerate(p.strikes)
-			sign = ifelse(p.isCall[iStrike], 1, -1)
-			for i ∈ eachindex(axis1)
-				p.value[iStrike][i, :] .= max(sign * (axis1[i] - strike), 0.0)
-			end
-		end
-	end
-end
-
-mutable struct VanillaAmericanFDM2DPayoff
-	maturity::Float64
-	strikes::Vector{Float64}
-	isCall::Vector{Bool}
-	value::Vector{Matrix{Float64}} #strike, value(S,V)
-end
-
-currentValue(p::VanillaAmericanFDM2DPayoff) = p.value
-lastEvaluationTime(p::VanillaAmericanFDM2DPayoff) = p.maturity
-lowerBound(p::VanillaAmericanFDM2DPayoff, index, F) = copy(F)
-
-# The intrinsic value is written at maturity only. The early exercise constraint is enforced in the time steps as a
-# lower bound (lowerBound, taken at maturity). Writing the intrinsic value at later dates would overwrite the solution.
-function evaluateFDM2DPayoff(p::VanillaAmericanFDM2DPayoff, t, axis1, axis2)
-	if t == p.maturity
-		for (iStrike, strike) ∈ enumerate(p.strikes)
-			sign = ifelse(p.isCall[iStrike], 1, -1)
-			for i ∈ eachindex(axis1)
-				p.value[iStrike][i, :] .= max(sign * (axis1[i] - strike), 0.0)
-			end
-		end
-	end
-end
-
-
-# Bermudan: the early exercise constraint applies only at the dates exTimes, on the solver's time grid. Between the
-# dates the value follows the Heston PDE. The lower bound is the intrinsic value at maturity, as for American.
-mutable struct BermudanFDM2DPayoff
-	maturity::Float64
-	exTimes::Vector{Float64}
-	strikes::Vector{Float64}
-	isCall::Vector{Bool}
-	value::Vector{Matrix{Float64}}
-end
-
-currentValue(p::BermudanFDM2DPayoff) = p.value
-lastEvaluationTime(p::BermudanFDM2DPayoff) = p.maturity
-lowerBound(p::BermudanFDM2DPayoff, index, F) = copy(F)
-exerciseNow(::Any, t, dt) = true
-exerciseNow(p::BermudanFDM2DPayoff, t, dt) = any(e -> abs(t - e) < dt / 2, p.exTimes)
-
-function evaluateFDM2DPayoff(p::BermudanFDM2DPayoff, t, axis1, axis2)
-	if t == p.maturity
-		for (iStrike, strike) ∈ enumerate(p.strikes)
-			sign = ifelse(p.isCall[iStrike], 1, -1)
-			for i ∈ eachindex(axis1)
-				p.value[iStrike][i, :] .= max(sign * (axis1[i] - strike), 0.0)
-			end
-		end
-	end
-end
-
-function computeLowerBoundary(payoff, Smin::Real, r::Real, q::Real, ti::Real)
-    return if payoff.isCall[1]
-		0.0
-	else
-            (payoff.strikes[1] - Smin * exp(-q * ti))		
-    end
-end
-
-mutable struct LogFDM2DPayoff
-	maturity::Float64
-	value::Vector{Matrix{Float64}} #strike, value(S,V)
-end
-
-currentValue(p::LogFDM2DPayoff) = p.value
-lastEvaluationTime(p::LogFDM2DPayoff) = p.maturity
-
-function evaluateFDM2DPayoff(p::LogFDM2DPayoff, t, axis1, axis2)
-	if t == p.maturity
-		for i ∈ eachindex(axis1)
-			p.value[1][i, :] .= log(axis1[i])
-		end
-	end
-end
-
-mutable struct VIXFDM2DPayoff
-	strikesSPX::Vector{Float64}
-	strikesVIX::Vector{Float64} #we will assume same size for strikes
-	maturitySPX::Float64
-	maturityVIX::Float64
-	forwardSPX::Float64
-	value::Vector{Matrix{Float64}} #strike, value(S,V)
-	strike0SPX::Float64
-end
-
-currentValue(p::VIXFDM2DPayoff) = p.value
-lastEvaluationTime(p::VIXFDM2DPayoff) = p.maturitySPX
-lowerBound(p::VIXFDM2DPayoff, index, F) = fill(-Inf, size(F)) #European, and the log-contract value may be negative: no floor
-function estimateVVIX(p::VIXFDM2DPayoff, axis1, axis2, forwardVIX, spot, v0; truncationStart = 1)
-	strike0Index = searchsortedlast(p.strikesVIX, forwardVIX)
-	strike0VIX = p.strikesVIX[strike0Index]
-	vvix = 0.0
-	strikesVIX = ifelse(p.strikesVIX[1] == 0, p.strikesVIX[truncationStart:end], p.strikesVIX)
-	for (k, strike) ∈ enumerate(strikesVIX)
-		dstrike = if k == 1
-			strikesVIX[k+1] - strikesVIX[k]
-		elseif k == length(strikesVIX)
-			strikesVIX[k] - strikesVIX[k-1]
-		else
-			(strikesVIX[k+1] - strikesVIX[k-1]) / 2
-		end
-		otmPrice = if strike > forwardVIX
-			p.value[truncationStart-1+k]
-		else
-			p.value[truncationStart-1+k+length(p.strikesVIX)]
-		end
-
-		spl = Spline2D(axis1, axis2, otmPrice)
-		otmValue = Dierckx.evaluate(spl, spot, v0)
-		println(strike, " otm value ", otmValue)
-		vvix += otmValue * dstrike / (strike^2)
-	end
-	println("vvix^2 ", vvix)
-	vvix = sqrt((2 * vvix - (forwardVIX / strike0VIX - 1)^2) / (p.maturityVIX))
-
-	return vvix #then interpolate on S0,V0.
-end
-
-function estimateVVIXFull(p::VIXFDM2DPayoff, axis1, axis2, spot, v0)
-	vvix = zeros(size(p.value[1]))
-	fEstimate = zeros(size(p.value[1]))
-	#find atm strike/forward.
-	x = zeros(length(p.strikesVIX), 2)
-	x[:, 1] = p.strikesVIX
-	x[:, 2] .= 1.0
-
-	for i ∈ eachindex(axis1)
-		for j ∈ eachindex(axis2)
-			cmp = zeros(length(p.strikesVIX))
-			for k ∈ eachindex(cmp)
-				cmp[k] = p.value[k][i, j] - p.value[k+length(p.strikesVIX)][i, j]
-			end
-			fEstimate[i, j] = (x\cmp)[2]
-		end
-	end
-
-	for i ∈ eachindex(axis1)
-		for j ∈ eachindex(axis2)
-			for (k, strike) ∈ enumerate(p.strikesVIX)
-				dstrike = if k == 1
-					p.strikesVIX[k+1] - p.strikesVIX[k]
-				elseif k == length(p.strikesVIX)
-					p.strikesVIX[k] - p.strikesVIX[k-1]
-				else
-					(p.strikesVIX[k+1] - p.strikesVIX[k-1]) / 2
-				end
-				otmPrice = if strike > fEstimate[i, j]
-					p.value[k][i, j]
-				else
-					p.value[k+length(p.strikesVIX)][i, j]
-				end
-				vvix[i, j] += otmPrice * dstrike / (strike^2)
-			end
-			#corr = - (fEstimate[i,j] / strike0VIX - 1)^2
-			vvix[i, j] = sqrt(max(2 * vvix[i, j], 0.0) / (p.maturityVIX))
-		end
-	end
-	spl = Spline2D(axis1, axis2, vvix)
-	return Dierckx.evaluate(spl, spot, v0)
-end
-
-
-function evaluateFDM2DPayoff(p::VIXFDM2DPayoff, t, axis1, axis2; smoothing = "None")
-	if abs(t - p.maturitySPX) < 1e-5
-		for (iStrike, strike) ∈ enumerate(p.strikesSPX)
-			for i ∈ eachindex(axis1)
-				if smoothing == "Kreiss"
-					if !isIndexBetween(i, axis1, strike)
-						p.value[iStrike][i, :] .= @. max(axis1[i] - strike, 0.0)
-						p.value[iStrike+length(p.strikesSPX)][i, :] .= @. max(strike - axis1[i], 0.0)
-					else
-						h = (axis1[i+1] - axis1[i-1]) / 2
-						p.value[iStrike][i, :] .= @. applyKreissSmoothing(x -> max(x - strike, 0.0), strike, axis1[i], h) #max(axis1[i] - strike, 0.0)
-						p.value[iStrike+length(p.strikesSPX)][i, :] .= @. applyKreissSmoothing(x -> max(strike - x, 0.0), strike, axis1[i], h) #max(strike - axis1[i], 0.0)
-					end
-				elseif smoothing == "Averaging"
-					if i > 1 && i < length(axis1) && (strike < axis1[i] + (axis1[i+1] - axis1[i]) / 2 && strike >= axis1[i] - (axis1[i] - axis1[i-1]) / 2)
-						h = (axis1[i+1] - axis1[i-1]) / 2
-						obj(x) = max(x - strike, 0.0)
-						p.value[iStrike][i, :] .= @. (simpson(obj, axis1[i] - (axis1[i] - axis1[i-1]) / 2, strike - sqrt(eps())) + simpson(obj, strike + sqrt(eps()), axis1[i] + (axis1[i+1] - axis1[i]) / 2)) / h
-						objP(x) = max(strike - x, 0.0)
-						p.value[iStrike+length(p.strikesSPX)][i, :] .= @. (simpson(objP, axis1[i] - (axis1[i] - axis1[i-1]) / 2, strike - sqrt(eps())) + simpson(objP, strike + sqrt(eps()), axis1[i] + (axis1[i+1] - axis1[i]) / 2)) / h
-					else
-						p.value[iStrike][i, :] .= @. max(axis1[i] - strike, 0.0)
-						p.value[iStrike+length(p.strikesSPX)][i, :] .= @. max(strike - axis1[i], 0.0)
-					end
-				else
-					p.value[iStrike][i, :] .= @. max(axis1[i] - strike, 0.0)
-					p.value[iStrike+length(p.strikesSPX)][i, :] .= @. max(strike - axis1[i], 0.0)
-				end
-			end
-		end
-	elseif abs(t - p.maturityVIX) < 1e-6
-		vix = zeros(size(p.value[1]))
-		fEstimate = zeros(size(p.value[1]))
-		#find atm strike/forward.
-		x = zeros(length(p.strikesSPX), 2)
-		x[:, 1] = p.strikesSPX
-		x[:, 2] .= 1.0
-
-		for i ∈ eachindex(axis1)
-			for j ∈ eachindex(axis2)
-				cmp = zeros(length(p.strikesSPX))
-				for k ∈ eachindex(cmp)
-					cmp[k] = p.value[k][i, j] - p.value[k+length(p.strikesSPX)][i, j]
-				end
-				fEstimate[i, j] = (x\cmp)[2]
-			end
-		end
-
-
-		# for iStrike ∈ eachindex(p.strikesSPX)
-		# 	for j ∈ axes(p.value[iStrike], 2)
-		# 		spl = PPInterpolation.CubicSplineNatural(axis1, p.value[iStrike][:, j])
-		# 		p.value[iStrike][:, j] .= spl(1.0) 
-		# 	end
-		# end
-		for i ∈ eachindex(axis1)
-			for j ∈ eachindex(axis2)
-				for (k, strike) ∈ enumerate(p.strikesSPX)
-					dstrike = if k == 1
-						p.strikesSPX[k+1] - p.strikesSPX[k]
-					elseif k == length(p.strikesSPX)
-						p.strikesSPX[k] - p.strikesSPX[k-1]
-					else
-						(p.strikesSPX[k+1] - p.strikesSPX[k-1]) / 2
-					end
-					otmPrice = if strike > fEstimate[i, j]
-						p.value[k][i, j]
-					else
-						p.value[k+length(p.strikesSPX)][i, j]
-					end
-					vix[i, j] += otmPrice * dstrike / (strike^2)
-				end
-				#corr = - (fEstimate[i,j] / strike0SPX - 1)^2
-				vix[i, j] = sqrt(max(2 * vix[i, j], 0.0) / (p.maturitySPX - p.maturityVIX))
-			end
-		end
-		spl = Spline2D(axis1, axis2, vix)
-		v0 = 0.026
-		forwardVIX = Dierckx.evaluate(spl, 1.0, v0)
-		println("forwardVIX=", forwardVIX)
-		for (iStrike, strike) ∈ enumerate(p.strikesVIX)
-			if smoothing == "Kreiss"
-				# find index such that vix[i,j]=strike
-				for i ∈ eachindex(axis1)
-					for j ∈ eachindex(axis2)
-						if i < length(axis1)  && i > 1 && j < length(axis2) && j > 1 && (((vix[i+1, j] >= strike)  && (vix[i-1, j] < strike)) || ((vix[i, j+1] >= strike) && (vix[i, j-1] < strike)))
-							h1 = (axis1[i+1] - axis1[i-1]) / 2
-							h2 = (axis2[j+1] - axis2[j-1]) / 2
-							p.value[iStrike][i, j] = applyKreissSmoothing( v-> applyKreissSmoothing(x -> max(Dierckx.evaluate(spl, x, v) - strike, 0.0), axis1[i], axis1[i], h1), axis2[j], axis2[j],h2) #max(axis1[i] - strike, 0.0)
-							p.value[iStrike+length(p.strikesSPX)][i, j] =  applyKreissSmoothing(v -> applyKreissSmoothing(x -> max(-Dierckx.evaluate(spl, x, v) + strike, 0.0), axis1[i], axis1[i], h1), axis2[j], axis2[j],h2) #max(strike - axis1[i], 0.0)
-							else
-								p.value[iStrike][i, j] =  max(vix[i, j] - strike, 0.0)
-								p.value[iStrike+length(p.strikesSPX)][i, j] =  max(strike - vix[i, j], 0.0)
-						end
-					end
-				end
-			else
-				p.value[iStrike][:] = @. max(vix - strike, 0.0)
-				p.value[iStrike+length(p.strikesVIX)][:] = @. max(-(vix - strike), 0.0)
-			end
-		end
-
-	end
-end
-
+# Exponentially fitted diffusion, for a drift multiplied by the grid step. The limit without drift is the diffusion itself.
+_fittedDiffusion(drift, diffusion) = iszero(drift) ? diffusion : drift / tanh(drift / diffusion)
 
 function makeSystem(
 	exponentialFitting,
@@ -351,10 +66,10 @@ function makeSystem(
 			drifti = g * S[i]
 			if exponentialFitting == "UpwindingThreshold" || exponentialFitting == "Partial Exponential Fitting"
 				if abs(drifti * hm / svi) > upwindingThreshold
-					svi = drifti * hm / tanh(drifti * hm / svi)
+					svi = _fittedDiffusion(drifti * hm, svi)
 				end
 			elseif exponentialFitting == "Full"
-				svi = drifti * hm / tanh(drifti * hm / svi)
+				svi = _fittedDiffusion(drifti * hm, svi)
 			elseif exponentialFitting == "FullUpwind"
 				svi = svi + abs(drifti) * hm
 			end
@@ -397,10 +112,10 @@ function makeSystem(
 		svj = sigma^2 * V[j] / JV[j]
 		if (exponentialFitting == "UpwindingThreshold") || exponentialFitting == "Partial Exponential Fitting" || (exponentialFitting == "Foulon" && (V[j] == 0 || V[j] > 1))
 			if driftj != 0 && abs(driftj * hl / svj) > 1.0
-				svj = driftj * hl / tanh(driftj * hl / svj)
+				svj = _fittedDiffusion(driftj * hl, svj)
 			end
 		elseif exponentialFitting == "Full"
-			svj = driftj * hl / tanh(driftj * hl / svj)
+			svj = _fittedDiffusion(driftj * hl, svj)
 		elseif exponentialFitting == "FullUpwind"
 			svj = svj + abs(driftj) * hl
 		end
@@ -432,6 +147,8 @@ function makeSystem(
 	return rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju
 end
 
+makeSystem(exponentialFitting, dt, s::GridAxis, v::GridAxis, p::HestonParams, r, g; upwindingThreshold = 1.0) =
+	makeSystem(exponentialFitting, upwindingThreshold, dt, s.x, s.J, s.Jm, v.x, v.J, v.Jm, s.h, v.h, p.κ, p.θ, p.σ, p.ρ, r, g, false, length(s), length(v))
 
 function makeSparseSystemLU(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, L, M)
 	indicesI = zeros(Int, L * M)
@@ -567,15 +284,35 @@ function makeSparseSystem(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, L, M)
 end
 
 
-function updatePayoffExplicitTrans(F::Vector{T}, useDirichlet::Bool, lbValue::T, M::Int, L::Int) where T
-	if useDirichlet
-		@simd for j ∈ 1:L
-			F[1+(j-1)*M] = lbValue
-		end
-	end
+# Upper quantile of the variance at T
+function _varianceQuantile(p::HestonParams, T, tail)
+	κ, σ2 = p.κ, p.σ^2
+	scale = 4 * κ * exp(-κ * T) / (σ2 * (1 - exp(-κ * T)))
+	return quantile(NoncentralChisq(4 * κ * p.θ / σ2, p.v0 * scale), 1 - tail) * exp(-κ * T) / scale
 end
 
-#payoff = VanillaEuropean / VanillaAmerican / VVIX /Barrier
+"""
+	priceFDM2D(payoff, p::HestonParams, spot, forecastCurve, discountCurve, N; kwargs...)
+
+Price `payoff` under the Heston model by finite differences with `N` time steps. The size of the grid is the one of the
+matrices of the payoff. `forecastCurve(t)` and `discountCurve(t)` are the discount factors for the growth rate (r - q) and
+for the rate r. The rates of each time step are read from the curves.
+
+Return the spot nodes `S`, the variance nodes `V` and the values on the grid. The price is the interpolation at the spot and
+at the initial variance, for example `Dierckx.evaluate(Spline2D(S, V, values[1]), spot, p.v0)`.
+
+# Arguments
+- `method`: time stepping, `"RKG2"` (explicit), `"HV"` or `"TRBDF2"` (ADI), or `"EU"` (implicit Euler).
+- `sDisc`: spot grid, `"Linear"`, `"Exp"`, `"Sinh"` or a [`GridAxis`](@ref), see [`hestonSpotAxis`](@ref).
+- `Smax`: upper bound of the spot for `"Linear"` and `"Sinh"`. By default, `Sdev` standard deviations. `"Exp"` always uses `Sdev`.
+- `Scenter`, `lambdaS`: center and relative width of the dense region of `"Sinh"`. The center is by default the strike if
+  there is only one inside the grid, otherwise the spot.
+- `vDisc`, `lambdaV`: variance grid, `"Linear"`, `"Sinh"`, `"Foulon"` or a [`GridAxis`](@ref), see [`hestonVarianceAxis`](@ref).
+- `vmax`: upper bound of the variance. By default, its quantile of probability `1 - epsilonV` at the maturity.
+- `exponentialFitting`: treatment of the drift, one of `EXPONENTIAL_FITTINGS`.
+- `smoothing`: smoothing of the kink of the payoff on the grid, `"Kreiss"` (default), `"Averaging"`, `"None"` or a `PayoffSmoothing`.
+- `rklStages`: number of stages of `"RKG2"`, 0 to choose it from the stability bound.
+"""
 function priceFDM2D(
 	payoff,
 	p::HestonParams{Float64},
@@ -583,281 +320,80 @@ function priceFDM2D(
 	forecastCurve,
 	discountCurve,
 	N;
-	damping = "None",
-	method = "RKG",
+	method = "RKG2",
 	vDisc = "Sinh",
 	vmax = 0.0,
+	lambdaV = 2.0,
+	epsilonV = 1e-3,
 	sDisc = "Linear",
 	Smax = 0.0,
 	Sdev = 4.0,
+	Scenter = 0.0,
+	lambdaS = 0.25,
 	exponentialFitting = "None",
 	smoothing = "Kreiss",
-	lambdaS = 0.25,
-	lambdaV = 2.0,
 	rklStages = 0,
-	printGamma = false,
-	lsSolver = "SOR",
-	eigenPlot = nothing,
-	sPlot = nothing,
-	plotStep = 0,
-	rkcShift = 10.0,
-	epsilonV = 1e-3,
 )
-	payoffVector = currentValue(payoff)
-	M = size(payoffVector[1], 1)
-	L = size(payoffVector[1], 2)
+	method ∈ HESTON_METHODS || throw(ArgumentError("unknown method \"$method\", use one of $(join(HESTON_METHODS, ", "))"))
+	exponentialFitting ∈ EXPONENTIAL_FITTINGS ||
+		throw(ArgumentError("unknown exponentialFitting \"$exponentialFitting\", use one of $(join(EXPONENTIAL_FITTINGS, ", "))"))
+	N >= 1 || throw(ArgumentError("at least one time step is needed, got N = $N"))
+	kernel = payoffSmoothing(smoothing)
+	values = currentValue(payoff)
+	M, L = size(first(values))
 	T = lastEvaluationTime(payoff)
-	kappa = p.κ
-	theta = p.θ
-	sigma = p.σ
-	v0 = p.v0
-	rho = p.ρ
-	#sDisc "Sinh" Linear", "Exp", "Collocation"
-	upwindingThreshold = 1.0
-	isConstant = false #if rates are constants
-	dChi = 4 * kappa * theta / (sigma * sigma)
-	chiN = 4 * kappa * exp(-kappa * T) / (sigma * sigma * (1 - exp(-kappa * T)))
-	ncx2 = NoncentralChisq(dChi, v0 * chiN)
-	if vmax == 0
-		vmax = quantile(ncx2, 1 - epsilonV) * exp(-kappa * T) / chiN
-	end
-	vmin = quantile(ncx2, epsilonV) * exp(-kappa * T) / chiN
-	vmin = max(vmin, 1e-3)
-	vmin = 0.0
-	# println("vmin ",vmin, " ",vmax)
-	V = collect(range(0.0, stop = vmax, length = L))
-	hl = V[2] - V[1]
-	JV = ones(L)
-	JVm = ones(L)
-
-	if vDisc == "Sinh"
-		vscale = v0 * lambdaV
-		u = collect(range(0.0, stop = 1.0, length = L))
-		c1 = asinh((vmin - v0) / vscale)
-		c2 = asinh((vmax - v0) / vscale)
-		V = @. v0 + vscale * sinh((c2 - c1) * u + c1)
-		hl = u[2] - u[1]
-		JV = @. vscale * (c2 - c1) * cosh((c2 - c1) * u + c1)
-		JVm = @. vscale * (c2 - c1) * cosh((c2 - c1) * (u - hl / 2) + c1)
-	elseif vDisc == "Foulon"
-		vscale = vmax * lambdaV
-		u = collect(range(0.0, stop = 1.0, length = L))
-		c1 = asinh(0.0)
-		c2 = asinh((vmax - vmin) / vscale)
-		V = @. vmin + vscale * sinh((c2 - c1) * u + c1)
-		hl = u[2] - u[1]
-		JV = @. vscale * (c2 - c1) * cosh((c2 - c1) * u + c1)
-		JVm = @. vscale * (c2 - c1) * cosh((c2 - c1) * (u - hl / 2) + c1)
-	end
-	Xspan = Sdev * sqrt(theta * T)
-	logK = log(spot) #use spot.
-	gDF = forecastCurve(T) #growth rate*T
-	rDF = discountCurve(T)
-
-	Xmin = logK - Xspan - log(gDF) - 0.5 * v0 * T
-	Xmax = logK + Xspan - log(gDF) - 0.5 * v0 * T
-	#TODO eventually truncate for barrier payoffs
-	B = 0.0
-	hm = 0.0
-
-	if sDisc == "Exp"
-		Smin = exp(Xmin)
-		Smax = exp(Xmax)
-		X = collect(range(Xmin, stop = Xmax, length = M))
-		hm = X[2] - X[1]
-		S = exp.(X)
-		J = exp.(X)
-		Jm = @. exp(X - hm / 2)
-	else #if sDisc == "Linear"
-		if Smax == 0
-			Smax = exp(Xmax)
-		end
-		S = collect(range(B, stop = Smax, length = M))
-		X = S
-		hm = X[2] - X[1]
-		J = ones(M)
-		Jm = ones(M)
-	end
-	Smin = S[1]
-	Smax = S[end]
-	evaluateFDM2DPayoff(payoff, T, S, V)
-
-	useDirichlet = false #for barrier
-	ti = T
 	dt = T / N
-	lbValue = 0.0
-	lowerBoundA = copy(payoffVector)
-	for iv ∈ eachindex(payoffVector)
-		F = reshape(payoffVector[iv], M * L)
-		updatePayoffExplicitTrans(F, useDirichlet, lbValue, M, L)
-		payoffVector[iv] = reshape(F, (M, L))
-		lowerBoundA[iv] = lowerBound(payoff, iv, payoffVector[iv])
+	for t ∈ eventTimes(payoff)
+		isapprox(t, round(t / dt) * dt, atol = 1e-7) || throw(ArgumentError("the time $t of the payoff is not on the time grid of step $dt"))
 	end
-	
-	etime = @elapsed begin
-		if method == "EU"
-			for n ∈ 1:N
-				ti -= dt
-				gDFi = forecastCurve(ti)
-				rDFi = discountCurve(ti)
-				g = log(gDFi / gDF) / dt
-				r = log(rDFi / rDF) / dt
-				println("g=", g, " r=", r, " ti=", ti)
-				rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju = makeSystem(exponentialFitting, upwindingThreshold, dt, S, J, Jm, V, JV, JVm, hm, hl, kappa, theta, sigma, rho, r, g, useDirichlet, M, L)
-				A0, A1, A2 = makeSparseSystem(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, L, M)
-				lbValue = 0.0# computeLowerBoundary(isCall, useDirichlet, B, Smin, r, q, ti)
-				for iv ∈ eachindex(payoffVector)
-					F = reshape(payoffVector[iv], M * L)
-					updatePayoffExplicitTrans(F, useDirichlet, lbValue, M, L)
-					F = (I + A0 + A1 + A2) \ F
-					payoffVector[iv] = reshape(F, (M, L))
-				end
-				evaluateFDM2DPayoff(payoff, ti, S, V)
-				rDF = rDFi
-				gDF = gDFi
-			end
-		elseif method == "RKG2" || method == "HV" || method == "TRBDF2"
-			g = log(1.0 / gDF) / T
-			r = log(1.0 / rDF) / T
-			rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju = makeSystem(exponentialFitting, upwindingThreshold, dt, S, J, Jm, V, JV, JVm, hm, hl, kappa, theta, sigma, rho, r, g, useDirichlet, M, L)
-			stencil = HestonStencil(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, M, L)
-			stepper = if method == "RKG2"
-				HestonRKG(stencil, stages = rklStages)
-			elseif method == "HV"
-				HestonHV(stencil)
-			else
-				HestonTRBDF2(stencil)
-			end
-			for n ∈ 1:N
-				ti -= dt
-				gDFi = forecastCurve(ti)
-				rDFi = discountCurve(ti)
-				g = log(gDFi / gDF) / dt
-				r = log(rDFi / rDF) / dt
 
-				lbValue = 0.0 #computeLowerBoundary(isCall, useDirichlet, B, Smin, r, q, ti + dt * 0.5)
-				exNow = exerciseNow(payoff, ti, dt)
-				for iv ∈ eachindex(payoffVector)
-					F = reshape(payoffVector[iv], M * L)
-					updatePayoffExplicitTrans(F, useDirichlet, lbValue, M, L)
-					# The stages (or ADI sweeps) run unconstrained. On an exercise step the constraint is applied to the completed step.
-					# Applying it inside the stages gave Bermudan values above the American ones when exercise was sparse.
-					step!(F, stepper)
-					if exNow
-						F .= max.(F, vec(lowerBoundA[iv]))
-					end
-					payoffVector[iv] = reshape(F, (M, L))
-				end
+	center = log(spot / forecastCurve(T)) - p.v0 * T / 2
+	averageVariance = p.θ + (p.v0 - p.θ) * (1 - exp(-p.κ * T)) / (p.κ * T)
+	span = Sdev * sqrt(max(p.θ, averageVariance) * T) # θ alone truncates too early when v0 is much larger
+	if iszero(Smax) || sDisc == "Exp"
+		Smax = exp(center + span)
+	end
+	if iszero(Scenter)
+		Scenter = gridCenter(payoff, spot)
+		Scenter = 0 < Scenter < Smax ? Scenter : spot
+	end
+	if iszero(vmax)
+		vmax = _varianceQuantile(p, T, epsilonV)
+	end
+	sAxis = hestonSpotAxis(sDisc, M; Smin = exp(center - span), Smax = Smax, center = Scenter, lambdaS = lambdaS)
+	vAxis = hestonVarianceAxis(vDisc, L; vmax = vmax, v0 = p.v0, lambdaV = lambdaV)
+	S, V = sAxis.x, vAxis.x
+	S[1] <= spot <= S[end] || throw(ArgumentError("the spot $spot is outside of the grid [$(S[1]), $(S[end])]"))
+	V[1] <= p.v0 <= V[end] || throw(ArgumentError("the initial variance $(p.v0) is outside of the grid [$(V[1]), $(V[end])]"))
 
-				if !isnothing(sPlot) && n == plotStep
-					println("plotting t ", ti)
-					Payoff = reshape(F, (M, L))
-					# spl = Spline2D(S, V, Payoff; s = 0.0)
-					surface!(sPlot, V, S, Payoff)
-				end
-				evaluateFDM2DPayoff(payoff, ti, S, V)
-				rDF = rDFi
-				gDF = gDFi
-			end
-		elseif method == "RKC2"
-			Sc, Jc, Jch, Jct = makeJacobians(ti - 0.5 * dt, cFunc, S)
-			rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju = makeSystem(exponentialFitting, upwindingThreshold, dt, Sc, Jc, Jch, Jct, S, J, Jm, V, JV, JVm, hm, hl, kappa, theta, sigma, rho, r, q, useDirichlet, M, L)
-			#dtexplicit = dt / (maximum(abs.(A1ij+A2ij))+maximum(abs.(A1ilj))+maximum(abs.(A1iuj))+maximum(abs.(A2ilj))+maximum(abs.(A2iuj))+4*maximum(abs.(rij)))
-			dtexplicit = dt / max(maximum(A1ij + A2ij))
-			# if sDisc == "Linear" || (sDisc == "Sinh" && lambdaS >= 1)
-			#     dtexplicit /= 2 #lambdaS
-			# else
+	evaluateFDM2DPayoff(payoff, T, S, V, kernel)
+	all(F -> all(isfinite, F), values) || throw(ArgumentError("the payoff is not finite on the grid, a grid without S = 0 (sDisc = \"Exp\") may be needed"))
+	lowerBounds = [lowerBound(payoff, iv, S, V) for iv ∈ eachindex(values)]
 
-			if !isnothing(eigenPlot)
-				isDiagDom = 0
-				for i ∈ eachindex(A1ij)
-					if (A1ij[i] + A2ij[i]) + 1.0 < abs.(A1ilj[i]) + abs.(A1iuj[i]) + abs.(A2ijl[i]) + abs.(A2iju[i])
-						isDiagDom = i
-						println(i, " not dom ", (A1ij[i] + A2ij[i]), " >=", abs.(A1ilj[i]) + abs.(A1iuj[i]) + abs.(A2ijl[i]) + abs.(A2iju[i]))
-
-					end
-				end
-				# isNonDiagPos = 0
-				# for i=eachindex(A1ij)
-				#     if A1ilj[i] > 1e-6 || A1iuj[i] > 1e-6|| A2ijl[i] > 1e-6 || A2iju[i] > 1e-6 || rij[i] > 1e-6
-				#         isNonDiagPos = i
-				#         println(i, " ",A1ilj[i], " ", A1iuj[i], " ", A2ijl[i], " ",A2iju[i], " ",rij[i])
-
-				#     end
-				# end
-				A0, A1, A2 = makeSparseSystem(rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, L, M)
-				A = Matrix((A0 + A1 + A2))
-				println("built matrix, isDiagDom=", isDiagDom, " will compute eigen dte=", dtexplicit, "dt=", dt)
-				eigA = eigvals(A)
-				println("built eigenvalues, will plot")
-				plot!(eigenPlot, eigA, seriestype = :scatter, label = string(exponentialFitting), ms = 3, msw = 0, markeralpha = 0.33)
-				printEigen = false
-			end
-			# end
-			ep = rkcShift
-			s = computeRKCStages(dtexplicit, dt, ep)
-
-			#s= Int(floor(sqrt(1+6*dt/dtexplicit)))  #Foulon rule as dtExplicit=lambda/2
-			if rklStages > 0
-				s = rklStages
-			end
-			#println(maximum(A1ij + A2ij), " ", 2 * minimum(A1ilj), " ", 2 * minimum(A2ijl), " ", maximum(A1ij + A2ij + A1iuj + A2iju + A1ilj + A2ijl), " DTE ", dtexplicit, " NE ", T / dtexplicit, " s ", s)
-			# println("s=",s)
-			w0 = 1 + ep / s^2
-			_, tw0p, tw0p2 = chebPoly(s, w0)
-			w1 = tw0p / tw0p2
-			b = zeros(s)
-			for jj ∈ 2:s
-				_, tw0p, tw0p2 = chebPoly(jj, w0)
-				b[jj] = tw0p2 / tw0p^2
-			end
-			b[1] = b[2]
-			a = zeros(s)
-			for jj ∈ 2:s
-				tw0, _, _ = chebPoly(jj - 1, w0)
-				a[jj-1] = (1 - b[jj-1] * tw0)
-			end
-			Y = Vector{Array{Float64, 1}}(undef, s)
-			Y0 = zeros(L * M)
-			Y1 = zeros(L * M)
-			Y2 = zeros(L * M)
-			for n ∈ 1:N
-				lbValue = computeLowerBoundary(isCall, useDirichlet, B, Smin, r, q, ti - dt * 0.5)
-				#  RKLStep(s, a, b, w1, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, Y, useDirichlet, lbValue, M, L)
-				F .= RKCStep(s, a, b, w0, w1, rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju, F, Y0, Y1, Y2, useDirichlet, lbValue, M, L)
-				ti -= dt
-				if !isnothing(sPlot) && n == plotStep
-					println("plotting t ", ti)
-					Payoff = reshape(F, (M, L))
-					# spl = Spline2D(S, V, Payoff; s = 0.0)
-					surface!(sPlot, V, S, Payoff)
-				end
-
-				if n < N
-					Sc, Jc, Jch, Jct = makeJacobians(ti - 0.5 * dt, cFunc, S)
-					rij, A1ilj, A1ij, A1iuj, A2ijl, A2ij, A2iju = makeSystem(exponentialFitting, upwindingThreshold, dt, Sc, Jc, Jch, Jct, S, J, Jm, V, JV, JVm, hm, hl, kappa, theta, sigma, rho, r, q, useDirichlet, M, L)
-				end
-
+	# average rate over the time step from t1 down to t0. The discount factor at 0 is not asked to the curve, which may not define it.
+	discountFactorAt(curve, t) = iszero(t) ? 1.0 : curve(t)
+	stepRate(curve, t0, t1) = log(discountFactorAt(curve, t0) / discountFactorAt(curve, t1)) / dt
+	makeStepper(r, g) = hestonStepper(method, makeSystem(exponentialFitting, dt, sAxis, vAxis, p, r, g), M, L, stages = rklStages)
+	stepRates(n) = (t0 = T * (n - 1) / N; t1 = T * n / N; (stepRate(discountCurve, t0, t1), stepRate(forecastCurve, t0, t1)))
+	rates = stepRates(N)
+	stepper = makeStepper(rates...)
+	for n ∈ N:-1:1
+		newRates = stepRates(n)
+		if maximum(abs.(newRates .- rates)) > 1e-10 # beyond the rounding of a flat curve
+			rates = newRates
+			stepper = makeStepper(rates...)
+		end
+		t = T * (n - 1) / N
+		exercise = exerciseNow(payoff, t, dt)
+		for (F, bound) ∈ zip(values, lowerBounds)
+			# The stages (or ADI sweeps) run unconstrained. On an exercise step the constraint is applied to the completed step.
+			# Applying it inside the stages gave Bermudan values above the American ones when exercise was sparse.
+			step!(vec(F), stepper)
+			if exercise
+				@. F = max(F, bound)
 			end
 		end
-	end  #elapsed
-	return S, V, currentValue(payoff)
+		evaluateFDM2DPayoff(payoff, t, S, V, kernel)
+	end
+	return S, V, values
 end
-
-#to evaluate payoff:
-#	spl = Spline2D(S, V, payoff.value[1]; s = 0.0)
-#	for i ∈ 1:length(spotArray)
-#		spot = spotArray[i]
-#		price = Dierckx.evaluate(spl, spot, v0)
-#		err = price - priceArray[i]
-#		l2 += err^2
-#		if abs(err) > maxerr && i > length(spotArray) / 4 && i < length(spotArray) * 3 / 4
-#			maxerr = abs(err)
-#		end
-#   end
-
-
-#=
-for (k,strike) = enumerate(strikesVIX)
-
-=#

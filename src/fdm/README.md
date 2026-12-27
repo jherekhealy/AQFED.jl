@@ -33,14 +33,20 @@ r.price, r.delta, r.gamma
 - The grids of the state fields follow from a pilot simulation, date by date. `states=(Q=2,)` or `states=(Q=grid,)` sets them.
 - `above` is averaged over the grid cell, so barriers do not have to be on the grid. Strikes are placed on it with `points=[K]`.
 - A field that only matters through its ratio to the asset (the previous fixing of a cliquet) has no grid under Black and Heston.
-- `touch(level; dir, from, to)` is a rule monitored continuously. Ready-made: `oneTouch`, `noTouch`, `doubleTouch`, `kikoTouch`. The other products of `PathLib` (`cliquet`, `tarf`, `memoryExpress`, `asian`, ...) are monitored on their dates.
+- `touch(level; dir, from, to, lag)` is a rule monitored continuously. `touch([115, 130]; dir=:up, to=[0.5, 1.0])` is a step barrier, with one level by period. Ready-made: `oneTouch`, `noTouch`, `doubleTouch`, `kikoTouch`. The other products of `PathLib` (`cliquet`, `tarf`, `memoryExpress`, `asian`, ...) are monitored on their dates.
 - `bermudan` products and `seasoned` products are priced the same way. Three or more continuous fields are better priced by Monte Carlo.
-- Schemes: `:TRBDF2` (default in one dimension) and `:RKG2` (Heston, touch rules).
+- Schemes: `:TRBDF2` (default in one dimension), `:HV` (ADI, default for Heston, 200 steps, touch rules included) and `:RKG2` (explicit: `touch` rules in one dimension, option for Heston). Do not use `:HV` with fewer than 50 steps.
+- Payments: a rule returns any number of `pay(date, amount)`. In a `touch` rule, `pay(m.payDate, x)` pays `lag` after the hit and `pay(T + lag, x)` at the expiry with a lag. A payment dated before its rule is an error.
+- `choice(dates; by=:holder) do st, m ... end` returns a tuple of options, `()` for nothing. The holder, or the `:issuer`, takes the best one: choosers, compounds, swing options, callable notes. Backward only. Past choices: `seasoned(...; choices=[t => k])`.
+- After the start date: `seasoned(product, τ, fixings; hits=[85.0 => 0.21])` takes the past hits of the `touch` rules, level => time. A past fixing beyond a level without its hit is an error.
+- Sensitivities: `r = priceBackward(product, model, spot)`, then `priceBackward(product, bumped, spot; grids=r.grids)`. Without `grids` they are rebuilt for the bumped model, and the difference of the prices is noisy.
+- State grids: few values are kept exactly, a past fixing takes `nState` points of the asset grid, others cover the range of a pilot simulation. Widen with `states=(x=grid,)` when the price is not linear in the tail.
+- Note with the algorithms and about 30 products: `~/mypapers/backward_dsl`.
 
 `script.jl` has the older matrix form: `BackwardScript` with `ScriptEvent`s (`on`, `jump!`, `setState!`) acts on V(S, Q) directly. Ready-made: `autocallScript`, `asianScript`, `volatilitySwapScript`, `discreteVolatilitySwapScript`. Both `priceTRBDF2` and `priceBackward` price it.
 
 ## Other
-- `heston.jl`: finite differences for the Heston model, with the time-stepping `method`s `"RKG2"` (explicit), `"HV"` (Hundsdorfer-Verwer ADI, the fastest) and `"TRBDF2"` (TR-BDF2 with ADI sweeps, more accurate per step) of `heston_steps.jl`; `american_dividends.jl`: American options with discrete dividends; `grid.jl`: grid construction; `rkl.jl`: RKL coefficients.
+- `heston.jl`: finite differences for the Heston model, with the time-stepping `method`s `"RKG2"` (explicit), `"HV"` (Hundsdorfer-Verwer ADI, the fastest) and `"TRBDF2"` (TR-BDF2 with ADI sweeps, more accurate per step) of `heston_steps.jl`. The spot grid `sDisc` is `"Linear"`, `"Exp"`, `"Sinh"` (concentrated around the strike, usually the most accurate) or any `GridAxis` of `heston_grid.jl`, for example `GridAxis(makeArray(...))`. The payoffs and their interface are in `heston_payoffs.jl`. Their kink is smoothed on the grid (`smoothing`, by default `"Kreiss"`) with the closed forms of `payoff_smoothing.jl`. `american_dividends.jl`: American options with discrete dividends; `grid.jl`: grid construction; `rkl.jl`: RKL coefficients.
 
 ## Figure
 

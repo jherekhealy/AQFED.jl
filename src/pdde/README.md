@@ -5,9 +5,10 @@ Pricing of European options in local volatility models by solving the forward (D
 ## Models
 - `ConstantLVG`, `ConstantBlackLVG`, `LinearBlackLVG`, `EQuadraticLVG`: local volatility functions that are piecewise constant, linear or quadratic in the state, priced by `priceEuropean` and `derivativePrice`.
 - `DiscreteLVG` and `DiscreteLogLVG`: discrete-time versions of the quadratic LVG, with cubic-spline or quadratic-Lagrange price interpolation (`CubicSplinePriceInterpolation`, `QuadraticLagrangePriceInterpolation`).
-- `ah.jl`, `ah_bspline.jl`: Andersen-Hagan one-step local volatility, including a B-spline parameterisation.
+- `ah.jl`, `ah_bspline.jl`: Andreasen-Huge one-step local volatility, including a B-spline parameterisation. For `calibrateBSplineAHSurface`, `priceMap=:bspline` with `grid=:sinh` (and `quoteShare=0.5` for knots that follow the quotes) gives a density without ripples and prices free of arbitrage between the grid points, `jacobian=:direct` (default) uses the closed-form derivatives of the step. For sparse or noisy quotes, `penaltyKind=:curvature`, `penaltyStrike=2quoteNoise(ys, vols)` and `knotSpacing=0.4`.
 - `sanos_dlv.jl`: SANOS calibrated by discrete local volatility (`SANOSDLVSurface`, `calibrateSANOSDLV`): one implicit Andreasen-Huge Fokker-Planck step per expiry on a single fixed graded grid convolved with a narrow lognormal kernel, fitted via Levenberg-Marquardt with an analytic Thomas-factorized Jacobian, with AH time interpolation and delayed start on $(0, T_1]$.
 - `green.jl` (`GreenAH` submodule): Green's function one-step local volatility with Chebyshev discretisation.
+- `green_sweep.jl` (included in `GreenAH`): its fast calibration, by positive sweeps on an adaptive mesh with exact bounds.
 - `longstep.jl`: long-step Markov chain consistent with the backward Euler (BDF1) scheme (Andreasen-Huge). `calibrateLongStepChain` implies the discrete local volatility exactly from call prices on a uniform grid; `transitionMatrix`, `priceForwardStart` (exact forward-start prices) and `LongStepSampler`/`simulateLongStep` (Monte-Carlo paths). The Heston reference for forward-start options is `VolatilityModels.priceForwardStartHeston`.
 
 ## Calibration

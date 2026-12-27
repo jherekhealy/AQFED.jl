@@ -113,7 +113,10 @@ struct BSplineAHSurface{T}
     cache::Dict{Int,Any}      # price maps of the expiries built after the calibration (:schaback)
     scheme::Symbol            # :adjoint (Fokker-Planck masses, default) or :forward (forward Dupire prices)
     masses::Vector{Vector{T}} # :adjoint, the masses of the grid points at each expiry (empty for :forward)
+    substeps::Int             # :adjoint, equal implicit steps per interval, also at the times between the expiries
 end
+BSplineAHSurface(expiries, forwards, z, knots, coeffs, prices, priceMap, cache, scheme, masses) =
+    BSplineAHSurface(expiries, forwards, z, knots, coeffs, prices, priceMap, cache, scheme, masses, 1)
 Base.broadcastable(p::BSplineAHSurface) = Ref(p)
 
 ahBasis(knots) = BSplineBasis(3, knots)
@@ -164,6 +167,19 @@ function ahStep(z::AbstractVector{T}, prev::AbstractVector, σ::AbstractVector{T
         c[j] = (rhs[j] - du[j] * c[j+1]) / d[j]
     end
     return c
+end
+
+"""
+`substeps` equal implicit steps from the masses Pprev over dt, P(dt) = (I - dt G/N)⁻ᴺ Pprev (transposed). It is arbitrage-free
+for any dt and N: dP/d(dt) = Gᵀ applied to the non-negative masses of one more step of size dt/N. It tends to the diffusion
+of local volatility σ with N.
+"""
+function ahAdjointSteps(z, Pprev, σ, dt, substeps)
+    P = ahAdjointStep(z, Pprev, σ, dt / substeps)
+    for _ = 2:substeps
+        P = ahAdjointStep(z, P, σ, dt / substeps)
+    end
+    return P
 end
 
 """
@@ -509,43 +525,77 @@ const AH_GAUSS5 = ((-0.906179845938664, 0.236926885056189), (-0.538469310105683,
     (0.538469310105683, 0.478628670499366), (0.906179845938664, 0.236926885056189))
 
 """
-kernel density of the Fokker-Planck masses P on the grid z: each inner mass Pⱼ is spread with the cardinal B-spline of
-degree p in y = log x, of width the local spacing hⱼ = (yⱼ₊₁ - yⱼ₋₁)/2, centered at cⱼ = yⱼ - log Mₚ(hⱼ), with
-Mₚ(h) = (sinh(h/2)/(h/2))^(p+1) = E[exp(h U)], such that its mean in x is exactly xⱼ; the masses at the two ends stay point
-masses. The density is positive, of class C^(p-1), and keeps the mass and the forward exactly. The prices are computed
-in one pass: the kernels above the strike price Pⱼ (xⱼ - K) (tail sums), the few kernels around the strike are integrated
-by a 5-point Gauss-Legendre rule on each polynomial piece (exact to rounding for the spacings of a grid).
+    ahSinhKernelMargin(δ, β, Z)
+
+sufficient condition for the calendar spreads of the kernel prices (degree 2) to be non-negative on the grid
+y = β sinh(ξ), ξ of step δ, |y| ≤ Z: the ratio of the two sides of
+(2/3) s² b exp(3h/2) (1 + Z + b h) ≤ (1 - s b)², s = sinh(δ), h = s √(β² + Z²), b = 3/2 + h/4.
+The kernel prices are proven free of calendar spread arbitrage when it is at most one (and s b < 1).
 """
-function ahKernelMap(z::AbstractVector{T}, P::AbstractVector{W}; degree::Int=2) where {T,W}
+function ahSinhKernelMargin(δ, β, Z)
+    s = sinh(δ); h = s * sqrt(β^2 + Z^2); b = 3 / 2 + h / 4
+    s * b < 1 || return Inf
+    return 2 / 3 * s^2 * b * exp(3h / 2) * (1 + Z + b * h) / (1 - s * b)^2
+end
+
+"""
+    ahKernelGeometry(z, degree=2; spreadEnds=true)
+
+the part of the kernel map (`ahKernelMap`) that depends only on the grid: the kernel of the mass Pⱼ is the cardinal B-spline
+of degree p in y = log x, of width the local spacing hⱼ = (yⱼ₊₁ - yⱼ₋₁)/2 (at the two ends, that of the continued grid), centered at
+cⱼ = yⱼ - log Mₚ(hⱼ), with Mₚ(h) = (sinh(h/2)/(h/2))^(p+1) = E[exp(h U)], such that its mean in x is exactly xⱼ. With
+`spreadEnds`, the masses absorbed at the two ends are spread as the others: on a grid uniform in y, all the kernels are
+then rescaled copies of one, their call price is convex in xⱼ, and the calendar spreads of the kernel prices are
+non-negative at every strike. The same holds on the sinh grids of practice, see `ahSinhKernelMargin`. Otherwise the two end masses stay point masses.
+"""
+function ahKernelGeometry(z::AbstractVector{T}, degree::Int=2; spreadEnds::Bool=true) where {T}
     n = length(z)
+    first, last = spreadEnds ? (1, n) : (2, n - 1) #the range of the masses spread by a kernel
     y = log.(z)
-    h = [j == 1 || j == n ? zero(T) : (y[j+1] - y[j-1]) / 2 for j = 1:n]
+    #the half-spacing of the end point a, between its neighbour b and the point that continues the recurrence
+    #y₋ + y₊ = 2C y of the uniform (C = 1) and sinh (C = cosh δ) grids: the widths are then hⱼ = sinh(δ) √(β² + yⱼ²) at all
+    #the points, for which the calendar condition of the kernels is proven. The adjacent spacing on any other grid
+    function endWidth(a, b, c)
+        adjacent = abs(b - a); h = abs(b - (a + c) / (2b) * a)
+        return isfinite(h) && adjacent <= h * (1 + 1e-8) && h < 3adjacent / 2 ? h : adjacent
+    end
+    h = [first <= j <= last ? (j == 1 ? endWidth(y[1], y[2], y[3]) : j == n ? endWidth(y[n], y[n-1], y[n-2]) : (y[j+1] - y[j-1]) / 2) : zero(T) for j = 1:n]
     w = (degree + 1) / 2
-    c = [j == 1 || j == n ? y[j] : y[j] - (degree + 1) * log(sinh(h[j] / 2) / (h[j] / 2)) for j = 1:n]
+    c = [first <= j <= last ? y[j] - (degree + 1) * log(sinh(h[j] / 2) / (h[j] / 2)) : y[j] for j = 1:n]
     lo = [c[j] - w * h[j] for j = 1:n]; hi = [c[j] + w * h[j] for j = 1:n]
-    #tail sums over the inner kernels j ≥ i: Σ Pⱼ xⱼ and Σ Pⱼ
+    #the supports are not ordered on an irregular grid (a wide kernel next to a large spacing covers narrow ones): suffix
+    #minimum of the lower ends and prefix maximum of the upper ends of the kernels, both non-decreasing
+    loMin = fill(T(Inf), n); hiMax = fill(T(-Inf), n)
+    for j = last:-1:first
+        loMin[j] = min(lo[j], j == n ? T(Inf) : loMin[j+1])
+    end
+    spreadEnds || (loMin[1] = loMin[2])
+    for j = first:last
+        hiMax[j] = max(hi[j], j == 1 ? T(-Inf) : hiMax[j-1])
+    end
+    spreadEnds || (hiMax[n] = hiMax[n-1])
+    return (degree=degree, w=w, h=h, c=c, lo=lo, hi=hi, loMin=loMin, hiMax=hiMax, first=first, last=last)
+end
+"""
+kernel density of the Fokker-Planck masses P on the grid z: each mass is spread by its kernel (`ahKernelGeometry`). The
+density is positive, of class C^(p-1), and keeps the mass and the forward exactly. The prices are computed in one pass: the
+kernels above the strike price Pⱼ (xⱼ - K) (tail sums), the few kernels around the strike are integrated by a 5-point
+Gauss-Legendre rule on each polynomial piece (exact to rounding for the spacings of a grid).
+"""
+function ahKernelMap(z::AbstractVector{T}, P::AbstractVector{W}; degree::Int=2, spreadEnds::Bool=true, geometry=ahKernelGeometry(z, degree; spreadEnds=spreadEnds)) where {T,W}
+    geometry isa StrikeKernels && return StrikeKernelMap(geometry, P)
+    n = length(z); g = geometry
+    #tail sums over the kernels j ≥ i: Σ Pⱼ xⱼ and Σ Pⱼ
     A = zeros(W, n + 1); B = zeros(W, n + 1)
-    for j = n-1:-1:2
+    for j = g.last:-1:g.first
         A[j] = A[j+1] + P[j] * z[j]; B[j] = B[j+1] + P[j]
     end
-    A[1] = A[2]; B[1] = B[2]
-    #tail sums over the inner kernels 2 ≤ j ≤ i: Σ Pⱼ xⱼ and Σ Pⱼ (the puts)
+    #sums over the kernels j ≤ i: Σ Pⱼ xⱼ and Σ Pⱼ (the puts)
     Alo = zeros(W, n); Blo = zeros(W, n)
-    for j = 2:n-1
-        Alo[j] = Alo[j-1] + P[j] * z[j]; Blo[j] = Blo[j-1] + P[j]
+    for j = g.first:g.last
+        Alo[j] = (j == 1 ? zero(W) : Alo[j-1]) + P[j] * z[j]; Blo[j] = (j == 1 ? zero(W) : Blo[j-1]) + P[j]
     end
-    #the supports are not ordered on an irregular grid (a wide kernel next to a large spacing covers narrow ones): suffix
-    #minimum of the lower ends and prefix maximum of the upper ends of the inner kernels, both non-decreasing
-    loMin = fill(T(Inf), n); hiMax = fill(T(-Inf), n)
-    for j = n-1:-1:2
-        loMin[j] = min(lo[j], loMin[j+1])
-    end
-    loMin[1] = loMin[2]
-    for j = 2:n-1
-        hiMax[j] = max(hi[j], hiMax[j-1])
-    end
-    hiMax[n] = hiMax[n-1]
-    return (z=z, y=y, P=P, h=h, c=c, lo=lo, hi=hi, A=A, B=B, Alo=Alo, Blo=Blo, degree=degree, w=w, loMin=loMin, hiMax=hiMax)
+    return (z=z, P=P, h=g.h, c=g.c, lo=g.lo, hi=g.hi, A=A, B=B, Alo=Alo, Blo=Blo, degree=g.degree, w=g.w, loMin=g.loMin, hiMax=g.hiMax, first=g.first, last=g.last)
 end
 "E[(exp(Y) - k)⁺] for the kernel j, restricted to Y > log k (the kernel straddles log k)"
 function ahKernelPartial(d, j, k)
@@ -566,13 +616,14 @@ function ahKernelPartial(d, j, k)
 end
 function ahKernelPrice(d, k)
     z = d.z; n = length(z)
-    price = d.P[n] * max(z[n] - k, zero(k)) + d.P[1] * max(z[1] - k, zero(k))
+    price = zero(eltype(d.P)) * zero(k)
+    d.first > 1 && (price += d.P[n] * max(z[n] - k, zero(k)) + d.P[1] * max(z[1] - k, zero(k))) #point masses at the ends
     yk = log(k)
-    #the inner kernels j ≥ jAbove are entirely above log k (tail sums); below, those whose support ends above log k
-    jAbove = clamp(searchsortedfirst(d.loMin, yk), 2, n)
+    #the kernels j ≥ jAbove are entirely above log k (tail sums); below, those whose support ends above log k
+    jAbove = clamp(searchsortedfirst(d.loMin, yk), d.first, d.last + 1)
     price += d.A[jAbove] - k * d.B[jAbove]
     j = jAbove - 1
-    while j >= 2 && d.hiMax[j] > yk
+    while j >= d.first && d.hiMax[j] > yk
         d.hi[j] > yk && (price += d.P[j] * ahKernelPartial(d, j, k))
         j -= 1
     end
@@ -581,13 +632,14 @@ end
 "normalized put price E[(k - x)⁺] of the kernel map, from the kernels below k (full relative precision far out of the money)"
 function ahKernelPut(d, k)
     z = d.z; n = length(z)
-    put = d.P[1] * max(k - z[1], zero(k)) + d.P[n] * max(k - z[n], zero(k))
+    put = zero(eltype(d.P)) * zero(k)
+    d.first > 1 && (put += d.P[1] * max(k - z[1], zero(k)) + d.P[n] * max(k - z[n], zero(k)))
     yk = log(k)
-    #the inner kernels 2 ≤ j ≤ jBelow are entirely below log k (tail sums); above, those whose support starts below log k
-    jBelow = min(searchsortedlast(d.hiMax, yk), n - 1)
-    put += k * d.Blo[jBelow] - d.Alo[jBelow]
+    #the kernels j ≤ jBelow are entirely below log k (tail sums); above, those whose support starts below log k
+    jBelow = min(searchsortedlast(d.hiMax, yk), d.last)
+    jBelow >= 1 && (put += k * d.Blo[jBelow] - d.Alo[jBelow])
     j = jBelow + 1
-    while j <= n - 1 && d.loMin[j] < yk
+    while j <= d.last && d.loMin[j] < yk
         if d.hi[j] <= yk
             put += d.P[j] * (k - z[j])
         elseif d.lo[j] < yk #straddles log k: E[(k - X)⁺] = E[(X - k)⁺] - (zⱼ - k), the kernel having the mean zⱼ
@@ -599,16 +651,131 @@ function ahKernelPut(d, k)
 end
 "density of x at x (forward 1) of the kernel map"
 function ahKernelDensityAt(d, x)
-    yx = log(x); n = length(d.z)
+    yx = log(x)
     f = zero(eltype(d.P)) * zero(x)
     #the kernels whose support may contain log x
-    for j in max(2, searchsortedfirst(d.hiMax, yx)):min(n - 1, searchsortedlast(d.loMin, yx))
+    for j in max(d.first, searchsortedfirst(d.hiMax, yx)):min(d.last, searchsortedlast(d.loMin, yx))
         d.lo[j] < yx < d.hi[j] && (f += d.P[j] * cardinalBSpline(d.degree, (yx - d.c[j]) / d.h[j]) / d.h[j])
     end
     return f / x
 end
-const AH_KERNEL_DEGREE = Dict(:kernel => 2, :kernel1 => 1, :kernel2 => 2, :kernel3 => 3)
+"""
+    StrikeKernels(s, j0)
+
+quadratic B-splines in the strike on the increasing knots `s`, normalized to a unit integral: the kernel of the grid point j has the
+density 3 N(x) / (s[j+3] - s[j]), N the B-spline on s[j], …, s[j+3], and the grid points are the means of the kernels,
+x[j] = (s[j] + s[j+1] + s[j+2] + s[j+3]) / 4. The knots are rescaled such that x[j0] = 1.
+
+The density Σⱼ Pⱼ 3 Nⱼ(x) / (s[j+3] - s[j]) is a B-spline expansion of positive coefficients: it is C¹ and has no more oscillations than
+its coefficients (variation diminishing). The prices are piecewise quartic polynomials of the strike, in closed form. Σⱼ Pⱼ E[(Xⱼ - K)⁺]
+is free of calendar spread arbitrage at every strike K, on any knots: (x - K)⁺ - a - b x has at most two sign changes, + - +, and so has
+its expectation in j, for all a and b, so that E[(Xⱼ - K)⁺] is a convex function of x[j]. The local kernels of `ahKernelGeometry` have
+neither property off the uniform grid.
+"""
+struct StrikeKernels{T}
+    s::Vector{T} #the knots
+    x::Vector{T} #the grid points, means of the kernels
+end
+function StrikeKernels(s::AbstractVector{T}, j0::Int) where {T}
+    m = (s[j0] + s[j0+1] + s[j0+2] + s[j0+3]) / 4; r = s ./ m
+    return StrikeKernels{T}(r, [j == j0 ? one(T) : (r[j] + r[j+1] + r[j+2] + r[j+3]) / 4 for j = 1:length(s)-3])
+end
+"E[(Xⱼ - k)⁺] (call) or E[(k - Xⱼ)⁺] of the kernel j: a divided difference of a truncated quartic power"
+function strikePartial(g::StrikeKernels, j, k, call)
+    s = g.s; acc = zero(k) * zero(eltype(s))
+    for l = j:j+3
+        d = call ? s[l] - k : k - s[l]
+        d > 0 || continue
+        q = one(eltype(s))
+        for r = j:j+3
+            r != l && (q *= call ? s[l] - s[r] : s[r] - s[l])
+        end
+        acc += d^4 / q
+    end
+    return acc / 4
+end
+"density of the kernel j at x"
+function strikeDensity(g::StrikeKernels, j, x)
+    a, b, c, d = g.s[j], g.s[j+1], g.s[j+2], g.s[j+3]
+    n = x <= a || x >= d ? zero(x) * zero(a) : x < b ? (x - a)^2 / ((c - a) * (b - a)) :
+        x < c ? (x - a) * (c - x) / ((c - a) * (c - b)) + (d - x) * (x - b) / ((d - b) * (c - b)) : (d - x)^2 / ((d - b) * (d - c))
+    return 3n / (d - a)
+end
+"probabilities P spread by the B-splines in the strike, with the partial sums of the prices"
+struct StrikeKernelMap{T,W}
+    g::StrikeKernels{T}
+    P::Vector{W}
+    A::Vector{W} #Σ_{i≥j} Pᵢ xᵢ
+    B::Vector{W} #Σ_{i≥j} Pᵢ
+    Alo::Vector{W} #Σ_{i<j} Pᵢ xᵢ
+    Blo::Vector{W} #Σ_{i<j} Pᵢ
+end
+function StrikeKernelMap(g::StrikeKernels{T}, P::AbstractVector{W}) where {T,W}
+    n = length(P); A = zeros(W, n + 1); B = zeros(W, n + 1); Alo = zeros(W, n + 1); Blo = zeros(W, n + 1)
+    for j = n:-1:1
+        A[j] = A[j+1] + P[j] * g.x[j]; B[j] = B[j+1] + P[j]
+    end
+    for j = 1:n
+        Alo[j+1] = Alo[j] + P[j] * g.x[j]; Blo[j+1] = Blo[j] + P[j]
+    end
+    return StrikeKernelMap{T,W}(g, collect(P), A, B, Alo, Blo)
+end
+#with q the last knot at or below k, the kernels j > q are above k, those with j < q - 2 below, and at most three are across
+function ahKernelPrice(d::StrikeKernelMap, k)
+    n = length(d.P); q = searchsortedlast(d.g.s, k); above = min(q, n) + 1
+    price = d.A[above] - k * d.B[above]
+    for j = max(1, q - 2):min(q, n)
+        price += d.P[j] * strikePartial(d.g, j, k, true)
+    end
+    return price
+end
+function ahKernelPut(d::StrikeKernelMap, k)
+    n = length(d.P); q = searchsortedlast(d.g.s, k); first = clamp(q - 2, 1, n + 1)
+    put = k * d.Blo[first] - d.Alo[first]
+    for j = first:min(q, n)
+        put += d.P[j] * strikePartial(d.g, j, k, false)
+    end
+    return put
+end
+function ahKernelDensityAt(d::StrikeKernelMap, x)
+    q = searchsortedlast(d.g.s, x); f = zero(eltype(d.P)) * zero(x)
+    for j = max(1, q - 2):min(q, length(d.P))
+        f += d.P[j] * strikeDensity(d.g, j, x)
+    end
+    return f
+end
+const AH_KERNEL_DEGREE = Dict(:bspline => 2, :kernel => 2, :kernel1 => 1, :kernel2 => 2, :kernel3 => 3)
 isKernelMap(m::Symbol) = haskey(AH_KERNEL_DEGREE, m)
+const AH_BSPLINE_KEY = typemin(Int) #the StrikeKernels of a surface in its cache
+
+"""
+the state of the linear finite elements after a step: the weak masses L, of which it is a vector, with the density q at the
+grid points that the step has solved for, so that `ahP1Map` does not solve Mq = L again
+"""
+struct P1State{W} <: AbstractVector{W}
+    L::Vector{W}
+    q::Vector{W}
+end
+Base.size(s::P1State) = size(s.L)
+Base.getindex(s::P1State, i::Int) = s.L[i]
+"the density at the grid points of the weak masses L: Mq = L on the inner rows (q₁ = qₘ = 0), tridiagonal"
+ahP1Density(z::AbstractVector, s::P1State{W}) where {W} = s.q
+function ahP1Density(z::AbstractVector, L::AbstractVector{W}) where {W}
+    n = length(z)
+    m = n - 2
+    d = [(z[k+1] - z[k-1]) / 3 for k = 2:n-1]; off = [(z[k+1] - z[k]) / 6 for k = 2:n-2]
+    rhs = Vector{W}(L[2:n-1]); dd = Vector{W}(d)
+    for k = 2:m
+        f = off[k-1] / dd[k-1]
+        dd[k] -= f * off[k-1]; rhs[k] -= f * rhs[k-1]
+    end
+    q = zeros(W, n)
+    q[n-1] = rhs[m] / dd[m]
+    for k = m-1:-1:1
+        q[k+1] = (rhs[k] - off[k] * q[k+2]) / dd[k]
+    end
+    return q
+end
 
 """
 one implicit step of the linear finite elements with a consistent mass matrix for the Fokker-Planck equation
@@ -655,7 +822,7 @@ function ahP1Step(z::AbstractVector{T}, Lprev::AbstractVector, σ::AbstractVecto
     #(possibly negative) when the absorbed mass is smaller, which corrupts the far out-of-the-money prices
     L[n] = Lprev[n] + S[n-1] * q[n-1] / (z[n] - z[n-1])
     L[1] = Lprev[1] + S[2] * q[2] / (z[2] - z[1])
-    return L
+    return P1State(L, q)
 end
 """
 local volatility of one implicit step of size dt between two flat Black smiles of total variances wPrev (zero: the payoff)
@@ -672,19 +839,7 @@ end
 "the density map of the state L of ahP1Step: the density at the grid points and the boundary masses"
 function ahP1Map(z::AbstractVector, L::AbstractVector{W}) where {W}
     n = length(z)
-    #Mq = L on the inner rows (q₁ = qₘ = 0), tridiagonal
-    m = n - 2
-    d = [(z[k+1] - z[k-1]) / 3 for k = 2:n-1]; off = [(z[k+1] - z[k]) / 6 for k = 2:n-2]
-    rhs = Vector{W}(L[2:n-1]); dd = Vector{W}(d)
-    for k = 2:m
-        f = off[k-1] / dd[k-1]
-        dd[k] -= f * off[k-1]; rhs[k] -= f * rhs[k-1]
-    end
-    q = zeros(W, n)
-    q[n-1] = rhs[m] / dd[m]
-    for k = m-1:-1:1
-        q[k+1] = (rhs[k] - off[k] * q[k+2]) / dd[k]
-    end
+    q = ahP1Density(z, L)
     top = L[n] - (z[n] - z[n-1]) * q[n-1] / 6 #the point mass at the upper boundary
     #the density is exactly linear between the grid points, with the mass and the mean of the scheme: no tilt (a = 1,
     #b = 0, as ahDensityMap returns them), and the tail sums in closed form, ∫ q = h (qⱼ + qⱼ₊₁)/2 and
@@ -861,6 +1016,33 @@ end
 ahLinearAt(z, c, x) = (j = clamp(searchsortedlast(z, x), 1, length(z) - 1); u = (x - z[j]) / (z[j+1] - z[j]); (1 - u) * c[j] + u * c[j+1])
 
 """
+    quoteNoise(ys, vols)
+
+Noise of the quoted volatilities `vols[i]` at the increasing log-moneynesses `ys[i]`: root mean square, over all the expiries, of the residuals
+to the cubic through the four neighbours of each quote, each divided by its standard deviation for independent errors of variance one.
+`penaltyStrike = 2quoteNoise(ys, vols)` with `penaltyKind = :curvature` is a reliable weight of the penalty of `calibrateBSplineAHSurface`:
+the penalized least squares are then the most likely volatility for this noise and a curvature of ln σ of order 1/2 per squared standard
+deviation. Zero when no expiry has five quotes. A smile with a sharp bend needs a smaller weight: the RMSE of the calibration is then
+several times the noise, instead of close to it.
+"""
+function quoteNoise(ys, vols)
+    s = 0.0; n = 0
+    for (y, v) in zip(ys, vols), j = 3:length(y)-2
+        I = (j - 2, j - 1, j + 1, j + 2)
+        r = v[j]; q = 1.0
+        for k in I
+            w = 1.0
+            for m in I
+                m != k && (w *= (y[j] - y[m]) / (y[k] - y[m]))
+            end
+            r -= w * v[k]; q += w^2
+        end
+        s += r^2 / q; n += 1
+    end
+    return n == 0 ? 0.0 : sqrt(s / n)
+end
+
+"""
     calibrateBSplineAHSurface(ttes, forwards, strikes::Vector{Vector}, callPrices::Vector{Vector}, weights::Vector{Vector};
         knots=nothing, size=10, location="Uniform", grid=:strikes, gridSize=401, L=nothing, U=nothing, useVol=false, optimizer="LM-ALG",
         nRefine=3, penaltyStrike=0.0, penaltyTime=0.0, minVol=0.01, maxVol=5.0, smoothWings=false, knotExtension=0.0)
@@ -870,19 +1052,29 @@ its step to its quotes, starting from the prices of the previous expiry (the pay
 condition at the forward). The local volatility knots (in K/F) of each step are `size` points uniform in log-moneyness
 over the quoted strikes of its expiry (the default, `location="Uniform"`: fewer coefficients than quotes on dense
 surfaces), or the Mid-XX knots of its strikes plus the forward with the two outer coefficients on each side tied
-(`location="Mid-XX"`: as many free coefficients as quotes, as for the quadratic LVG), or `knots`, shared by all steps.
+(`location="Mid-XX"`: as many free coefficients as quotes, as for the quadratic LVG), or `knots`, shared by all steps, or one vector per step.
+With `quoteShare`=a > 0, the uniform knots are at equal steps of a times the rank of the quotes plus 1 - a times the log-strike: more knots where
+the quotes are dense, fewer in sparse wings. `quoteShare=0.5` is recommended.
 The grid has `gridSize` points in [`L`, `U`] (in K/F; by default six at-the-money standard deviations of the longest
 expiry on each side, and at least [1/6, 6]), plus the forward: with `grid=:strikes` (the default), uniform in
 y = log(K/F) plus all the quoted strikes, which are priced exactly; the spacing is irregular (the strikes of different
 expiries interleave in K/F), so that second differences of the grid prices are noisy: use `densityNormalized` for the
 density. Alternatives: `grid=:uniform`, uniform in y, or `grid=:sinh`, y = β sinh(ξ) with ξ uniform and β the
 at-the-money standard deviation of the first expiry, the quotes then priced by a 4-point Lagrange interpolation in y of
-the logarithm of the out-of-the-money price (these need more points for the deep wings of very short expiries).
+the logarithm of the out-of-the-money price (these need more points for the deep wings of very short expiries). Recommended
+with `priceMap=:kernel`: `grid=:sinh, gridSize=401`, more accurate than 1601 uniform points. Both contain the forward, the bounds
+moving slightly outwards for that.
 With `smoothWings`, the two outer coefficients on each side are tied, so that the local volatility has a zero slope at
 the outer knots and continues flat beyond them without a kink, which would otherwise make a kink in the density at the
 last quotes. `knotExtension` extends the uniform points beyond the quoted range by this fraction of its width on each
 side. Recommended: `size=12, smoothWings=true, knotExtension=0.1` (as many free coefficients as `size=10` without ties).
-Optional penalties on the second differences of the coefficients (`penaltyStrike`) and
+`substeps`=N (scheme=:adjoint): each interval is N equal implicit steps with the same local volatility, at the expiries and in
+between. The prices stay free of arbitrage at all times, the Dupire local volatility is closer to the spline of the step (their
+distance is about inversely proportional to N), and the C3 condition is not needed (nor used) from N = 2. The default, one step with
+the C3 condition, is recommended: it is faster and as accurate.
+Optional penalties on the second differences of the coefficients (`penaltyStrike`, or of their logarithms with
+`penaltyKind=:log`, as for `calibrateGreenAHSurface`, or with `penaltyKind=:curvature`, penaltyStrike² ∫ (d² ln σ / du²)² du, u the log-moneyness in
+at-the-money standard deviations, which does not depend on the number of knots; `penaltyStrike` may be a vector, one weight per expiry) and
 on the change of the local volatility from the previous step at 2`size` points over the quoted range (`penaltyTime`), in the units of the residuals (volatility with `useVol`, else
 weighted prices, with the weights normalized to a mean of one per expiry).
 
@@ -910,7 +1102,8 @@ density; prices exact outside the box of the strike; the calibration fits these 
 `:variance`, the calibration as `:grid`, and afterwards a natural cubic spline in log-moneyness of the total implied
 variance of the grid prices (out-of-the-money options inverted with ThiopheneIV), priced with the Black formula;
 `:linear`, the calibration as `:grid`, and the prices linear between grid points (the point masses of the grid: the
-one-pass Fokker-Planck formula of Andreasen and Huge); `:kernel` (`:kernel1`, `:kernel2`, `:kernel3`), the kernel
+one-pass Fokker-Planck formula of Andreasen and Huge); `:bspline`, quadratic B-splines in the strike (`StrikeKernels`, grid=:sinh or :uniform), the recommended map of
+the sinh grid: no ripple on coarse grids, calendar spreads proven non-negative; `:kernel` (`:kernel1`, `:kernel2`, `:kernel3`), the kernel
 density: each mass spread by a B-spline of degree 2 (1, 2, 3) in log x of the local width, shifted to keep its mean
 (positive density of class C¹ (C⁰, C¹, C²), forward exact; the calibration fits these prices; requires scheme=:adjoint).
 
@@ -927,8 +1120,10 @@ is then positive. Not the densities between expiries, from steps shorter than Δ
 function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVector{T}, strikes::AbstractVector{<:AbstractVector{T}},
     callPrices::AbstractVector{<:AbstractVector{T}}, weights::AbstractVector{<:AbstractVector{T}}; knots=nothing, size=10,
     gridSize=401, L=nothing, U=nothing, useVol=false, optimizer="LM-ALG", nRefine=3, penaltyStrike=0.0, penaltyTime=0.0,
-    minVol=0.01, maxVol=5.0, c3=true, location="Uniform", grid=:strikes, priceMap=:grid, scheme=:adjoint, smoothWings=false, knotExtension=0.0, firstSubsteps=1, initialFraction=0.0, initialKind=:lognormal, firstKnots=:default, exactPuts=true, positivityMargin=0.01, wingFloor=0.0, wingFloorKind=:atm, monotoneWings=false, capFree=nothing) where {T}
+    minVol=0.01, maxVol=5.0, c3=true, location="Uniform", grid=:strikes, priceMap=:grid, scheme=:adjoint, smoothWings=false, knotExtension=0.0, firstSubsteps=1, substeps=1, initialFraction=0.0, initialKind=:lognormal, firstKnots=:default, exactPuts=true, positivityMargin=0.01, wingFloor=0.0, wingFloorKind=:atm, monotoneWings=false, capFree=nothing, penaltyKind=:vol, knotSpacing=0.0, quoteShare=0.0, jacobian=:direct) where {T}
     n = length(ttes)
+    substeps == 1 || scheme == :adjoint || throw(ArgumentError("substeps needs scheme=:adjoint"))
+    c3 = c3 && substeps == 1 #the second sub-step already smooths the kink of the payoff
     #the finite element schemes come with their own price map, the kernel map of the same degree
     isFEMScheme(scheme) && (priceMap = Symbol("kernel", AH_FEM_DEGREE[scheme]))
     scheme == :p1 && (priceMap = :density) #the linear finite elements: their own density, linear between the grid points
@@ -958,14 +1153,31 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
     #at-the-money standard deviation of the first expiry
     fixed = grid == :strikes ? sort(unique(vcat(one(T), filter(k -> L < k < U, vcat(ks...))))) : [one(T)]
     hz = log(U / L) / (gridSize - 1)
-    base = if grid == :sinh
+    #`gridSize` points with a constant step, zero (the forward) among them, covering [a, b]: the bounds move outwards
+    function centredRange(a, b)
+        nl = clamp(round(Int, (gridSize - 1) * a / (a - b)), 1, gridSize - 2)
+        d = max(-a / nl, b / (gridSize - 1 - nl))
+        return [d * k for k = -nl:gridSize-1-nl]
+    end
+    strikeKernels = nothing
+    base = if priceMap == :bspline #the grid points are the means of the kernels
+        grid in (:sinh, :uniform) || throw(ArgumentError("priceMap=:bspline needs grid=:sinh or :uniform"))
+        β = grid == :sinh ? atmVol(1) * sqrt(ttes[1]) : T(Inf)
+        ξ = grid == :sinh ? centredRange(asinh(log(L) / β), asinh(log(U) / β)) : centredRange(log(L), log(U))
+        j0 = findfirst(==(0), ξ)
+        ε = ξ[j0+1]
+        strikeKernels = StrikeKernels([exp(grid == :sinh ? β * sinh(ε * (j - j0 - 3 / 2)) : ε * (j - j0 - 3 / 2)) for j = 1:gridSize+3], j0)
+        strikeKernels.x
+    elseif grid == :sinh
         β = atmVol(1) * sqrt(ttes[1])
-        exp.(β .* sinh.(range(asinh(log(L) / β), stop=asinh(log(U) / β), length=gridSize)))
+        exp.(β .* sinh.(centredRange(asinh(log(L) / β), asinh(log(U) / β))))
+    elseif grid == :uniform
+        exp.(centredRange(log(L), log(U)))
     else
         exp.(range(log(L), stop=log(U), length=gridSize))
     end
     hloc(i) = log(base[min(i + 1, end)] / base[max(i - 1, 1)]) / 2
-    filler = [x for (i, x) in enumerate(base) if i == 1 || i == length(base) || minimum(abs.(log.(fixed ./ x))) > (grid == :strikes ? hz : hloc(i)) / 3]
+    filler = strikeKernels !== nothing ? base : [x for (i, x) in enumerate(base) if i == 1 || i == length(base) || minimum(abs.(log.(fixed ./ x))) > (grid == :strikes ? hz : hloc(i)) / 3]
     z = sort(unique(vcat(filler, fixed)))
     iAtm = findfirst(==(one(T)), z)
     keepNodes = interpolationNodes(z)
@@ -974,7 +1186,21 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
     #(Mid-XX with the forward added, as the quadratic LVG)
     stepKnots(k, sz=size) = location == "Mid-XX" ? sort(unique(vcat(makeKnots(zero(T), one(T), k, 0; location="Mid-XX", L=k[1] / 2, U=2k[end])[2:end-1], one(T)))) :
                             (e = knotExtension * log(k[end] / k[1]); exp.(range(log(k[1]) - e, stop=log(k[end]) + e, length=sz)))
-    knotsList = [collect(T, knots === nothing ? stepKnots(ks[i]) : knots) for i = 1:n]
+    #knotSpacing > 0: the number of points of each expiry such that they are at most knotSpacing at-the-money standard deviations apart, from
+    #5 to 30, and no more free coefficients than quotes
+    sizeOf(i) = knotSpacing > 0 ? clamp(ceil(Int, (1 + 2knotExtension) * log(ks[i][end] / ks[i][1]) / (knotSpacing * atmVol(i) * sqrt(ttes[i]))) + 1, 5, clamp(length(ks[i]), 5, 30)) : size
+    #quoteShare > 0: q knots at equal steps of quoteShare times the rank of the quotes plus 1 - quoteShare times the log-strike
+    function sharedKnots(k, q)
+        y = log.(k); m = length(y); e = knotExtension * (y[end] - y[1])
+        rank = [quoteShare * (j - 1) / (m - 1) + (1 - quoteShare) * (y[j] - y[1]) / (y[end] - y[1]) for j = 1:m]
+        qi = e > 0 ? q - 2 : q #with an extension, one more knot on each side
+        inner = map(range(zero(T), one(T), length=qi)) do p
+            j = clamp(searchsortedlast(rank, p), 1, m - 1)
+            y[j] + (p - rank[j]) / (rank[j+1] - rank[j]) * (y[j+1] - y[j])
+        end
+        return exp.(e > 0 ? vcat(y[1] - e, inner, y[end] + e) : inner)
+    end
+    knotsList = [collect(T, knots === nothing ? (quoteShare > 0 && location == "Uniform" && length(ks[i]) > 2 ? sharedKnots(ks[i], sizeOf(i)) : stepKnots(ks[i], sizeOf(i))) : knots isa AbstractVector{<:AbstractVector} ? knots[i] : knots) for i = 1:n]
     #points where the local volatilities of consecutive steps are compared (time penalty)
     xPen = exp.(collect(range(log(minimum(minimum.(ks))), stop=log(maximum(maximum.(ks))), length=2size)))
     cAtm1 = blackScholesFormula(true, one(T), one(T), atmVol(1)^2 * ttes[1], one(T), one(T))
@@ -992,7 +1218,7 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
     if capFree !== nothing && knots === nothing && location != "Mid-XX"
         for i = 1:n
             nFree(kn) = length(kn) + 1 - (smoothWings ? 2 : 0) - (i == 1 && c3 ? 1 : 0)
-            sz = size
+            sz = sizeOf(i)
             while sz > 3 && nFree(knotsList[i]) > length(ks[i]) - capFree
                 sz -= 1
                 kn = collect(T, stepKnots(ks[i], sz))
@@ -1024,13 +1250,14 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
         end
     end
     #the state of the scheme: the masses of the grid points (:adjoint) or the call prices (:forward)
+    kernelGeometry = strikeKernels !== nothing ? strikeKernels : isKernelMap(priceMap) ? ahKernelGeometry(z, AH_KERNEL_DEGREE[priceMap]; spreadEnds=!isFEMScheme(scheme)) : nothing
     femData = isFEMScheme(scheme) ? ahKernelStepData(z, AH_FEM_DEGREE[scheme]) : nothing
-    advance(state, σ, dt) = scheme == :adjoint ? ahAdjointStep(z, state, σ, dt) : scheme == :p1 ? ahP1Step(z, state, σ, dt) :
+    advance(state, σ, dt) = scheme == :adjoint ? ahAdjointSteps(z, state, σ, dt, substeps) : scheme == :p1 ? ahP1Step(z, state, σ, dt) :
                             isFEMScheme(scheme) ? ahKernelStep(z, state, σ, dt; degree=AH_FEM_DEGREE[scheme], data=femData, centred=femCentred(scheme)) : ahStep(z, state, σ, dt)
     pricesOf(state) = scheme == :adjoint ? ahMassPrices(z, state) : scheme == :p1 ? (d = ahP1Map(z, state); [ahDensityPrice(d, zk) for zk in z]) :
-                      isFEMScheme(scheme) ? (d = ahKernelMap(z, state; degree=AH_FEM_DEGREE[scheme]); [ahKernelPrice(d, zk) for zk in z]) : state
+                      isFEMScheme(scheme) ? (d = ahKernelMap(z, state; degree=AH_FEM_DEGREE[scheme], spreadEnds=false); [ahKernelPrice(d, zk) for zk in z]) : state
     #the at-the-money price only (the C3 refinement)
-    priceAtm(state) = scheme == :p1 ? ahDensityPrice(ahP1Map(z, state), one(T)) : isFEMScheme(scheme) ? ahKernelPrice(ahKernelMap(z, state; degree=AH_FEM_DEGREE[scheme]), one(T)) : pricesOf(state)[iAtm]
+    priceAtm(state) = scheme == :p1 ? ahDensityPrice(ahP1Map(z, state), one(T)) : isFEMScheme(scheme) ? ahKernelPrice(ahKernelMap(z, state; degree=AH_FEM_DEGREE[scheme], spreadEnds=false), one(T)) : pricesOf(state)[iAtm]
     states = Vector{Vector{T}}(undef, n)
     prices = Vector{Vector{T}}(undef, n)
     coeffs = Vector{Vector{T}}(undef, n)
@@ -1139,7 +1366,19 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             guess = [min(max(g, 1.1fmax), maxVol / 2) for g in guess]
         end
         p0 = [inv(transforms[k], guess[k]) for k in free]
-        nPenS = penaltyStrike > 0 ? length(dIdx) : 0
+        ωS = penaltyStrike isa AbstractVector ? penaltyStrike[i] : penaltyStrike
+        nPenS = ωS > 0 ? length(dIdx) : 0
+        #weights a, b of the penalty term a (gₖ₊₁ - gₖ) - b (gₖ - gₖ₋₁), g = ln θ or θ. :curvature is ωS² ∫ (d² ln σ / du²)² du, u the log-moneyness
+        #in at-the-money standard deviations, by divided differences at the Greville abscissae: independent of the number of knots
+        penA = fill(T(ωS), nb); penB = fill(T(ωS), nb); logPen = penaltyKind in (:log, :curvature)
+        if penaltyKind == :curvature && nPenS > 0
+            knPen = vcat(knotsList[i][1], knotsList[i], knotsList[i][end]); uPen = [log((knPen[k] + knPen[k+1]) / 2) for k = 1:nb] ./ (atmVol(i) * sqrt(ttes[i]))
+            for k in dIdx
+                wPen = 1 / sqrt((uPen[k+1] - uPen[k-1]) / 2)
+                penA[k] = ωS * wPen / (uPen[k+1] - uPen[k]); penB[k] = ωS * wPen / (uPen[k] - uPen[k-1])
+            end
+        end
+        penTerm(c, k) = logPen ? penA[k] * log(abs(c[k+1] / c[k])) - penB[k] * log(abs(c[k] / c[k-1])) : penA[k] * (c[k+1] - c[k]) - penB[k] * (c[k] - c[k-1])
         nPenT = penaltyTime > 0 && i > 1 ? length(xPen) : 0
         nres = length(inside) + nPenS + nPenT
         function coefficients(p, W)
@@ -1184,7 +1423,7 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             st = solveStep(coef)
             c = isKernelMap(priceMap) || scheme == :p1 ? nothing : pricesOf(st) #these maps price the quotes from the state
             dmap = priceMap == :density ? (scheme == :adjoint ? ahMassDensityMap(z, st) : scheme == :p1 ? ahP1Map(z, st) : ahStepDensityMap(z, keepNodes, c, prev, B * coef, dt)) :
-                   isKernelMap(priceMap) ? ahKernelMap(z, st; degree=AH_KERNEL_DEGREE[priceMap]) :
+                   isKernelMap(priceMap) ? ahKernelMap(z, st; geometry=kernelGeometry) :
                    priceMap == :box ? ahBoxMap(z, c; P=exactPuts && scheme == :adjoint ? st : nothing) :
                    (grid != :strikes && priceMap in (:grid, :schaback, :variance)) ? ahNaturalSpline(z, c) : nothing
             for (r, j) in enumerate(inside)
@@ -1227,7 +1466,8 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             r = length(inside)
             if nPenS > 0
                 for k in dIdx
-                    r += 1; fvec[r] = penaltyStrike * (coef[k+1] - 2coef[k] + coef[k-1])
+                    r += 1
+                    fvec[r] = penTerm(coef, k)
                 end
             end
             if nPenT > 0
@@ -1239,7 +1479,76 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
             fvec
         end
         fvec = zeros(T, nres)
-        p = if sqp
+        #jacobian=:direct: the derivatives of the step in closed form (`AHLinearStep`), for the settings it covers; the automatic
+        #differentiation (jacobian=:auto) otherwise
+        direct = jacobian == :direct && optimizer == "LM-ALG" && useVol && penaltyTime == 0 && substeps == 1 && firstSubsteps == 1 && !monotoneWings &&
+                 ((scheme == :adjoint && isKernelMap(priceMap) && exactPuts) || scheme == :p1)
+        p = if direct
+            ls = AHLinearStep(z, prevState, B, dt, ks[i][inside], scheme, kernelGeometry)
+            last = fill(T(NaN), length(p0)); local coefD
+            #state of the step for the parameters q; the coefficient of the forward (C3) by the same refinement
+            function update!(q)
+                q == last && return
+                coefD = coefficients(q, T)
+                if i == 1 && c3
+                    cA = cAtm1
+                    for _ = 0:nRefine
+                        ahApplyC3!(coefD, kc, D, cA); solve!(ls, coefD); cA = atmPrice(ls)
+                    end
+                else
+                    solve!(ls, coefD)
+                end
+                copyto!(last, q)
+            end
+            σm = zeros(T, length(inside)); K = ks[i][inside]; vq = vols[inside]; wq = w[inside]
+            function res!(f, q)
+                update!(q)
+                for r in eachindex(K)
+                    σm[r] = impliedVolatilityThiophene(K[r] >= 1, max(ls.price[r], 1e-64), one(T), K[r], ttes[i], one(T))
+                    f[r] = wq[r] * (σm[r] - vq[r])
+                end
+                for (r, k) in enumerate(dIdx)
+                    nPenS > 0 && (f[length(K)+r] = penTerm(coefD, k))
+                end
+                f
+            end
+            #derivatives of the coefficients in the parameters: the bound transform, the tied outer coefficients, then the C3 one
+            dc = zeros(T, nb, length(free)); dcA = zeros(T, length(free)); vega = zeros(T, length(K))
+            function jac!(J, q)
+                res!(fvec, q); fill!(dc, 0)
+                for (r, k) in enumerate(free)
+                    dc[k, r] = ForwardDiff.derivative(transforms[k], q[r])
+                    tied && k == 2 && (dc[1, r] = dc[k, r]); tied && k == nb - 1 && (dc[nb, r] = dc[k, r])
+                end
+                if i == 1 && c3
+                    #θ_f = s / A, s = Σ Dₖ θₖ, A = |D_f| - 1/(2c(1)), dA = dc(1) / (2c(1)²) unless A is capped
+                    cA = atmPrice(ls); A = -(D[kc] + min(1 / (2cA), -D[kc] / 2)); s = sum(D[k] * coefD[k] for k = 1:nb if k != kc)
+                    dA = 1 / (2cA) < -D[kc] / 2 ? 1 / (2cA^2) : zero(T)
+                    cf = atmTangent!(ls, coefD, [k == kc ? one(T) : zero(T) for k = 1:nb])
+                    for r in eachindex(free)
+                        dcA[r] = atmTangent!(ls, coefD, view(dc, :, r))
+                        dc[kc, r] = (sum(D[k] * dc[k, r] for k = 1:nb if k != kc) / A - s / A^2 * dA * dcA[r]) / (1 + s / A^2 * dA * cf)
+                    end
+                end
+                st = sqrt(ttes[i])
+                for j in eachindex(K)
+                    d1 = -log(K[j]) / (σm[j] * st) + σm[j] * st / 2
+                    vega[j] = max(exp(-d1^2 / 2) / sqrt(2T(pi)) * st, floatmin(T))
+                end
+                for r in eachindex(free)
+                    tangent!(ls, view(dc, :, r))
+                    for j in eachindex(K)
+                        J[j, r] = ls.price[j] > 1e-64 ? wq[j] * ls.dprice[j] / vega[j] : zero(T)
+                    end
+                    for (m, k) in enumerate(dIdx)
+                        nPenS > 0 && (J[length(K)+m, r] = logPen ? penA[k] * (dc[k+1, r] / coefD[k+1] - dc[k, r] / coefD[k]) - penB[k] * (dc[k, r] / coefD[k] - dc[k-1, r] / coefD[k-1]) :
+                                                                penA[k] * (dc[k+1, r] - dc[k, r]) - penB[k] * (dc[k, r] - dc[k-1, r]))
+                    end
+                end
+                J
+            end
+            LsqFit.levenberg_marquardt(OnceDifferentiable(res!, jac!, p0, copy(fvec); inplace=true), p0).minimizer
+        elseif sqp
             conP1 = p1Pointwise && !isempty(p1Rows) ? (pp -> begin
                 coef = coefficients(pp, eltype(pp))
                 i == 1 && c3 && solveStep(coef) #sets the C3 coefficient
@@ -1261,11 +1570,201 @@ function calibrateBSplineAHSurface(ttes::AbstractVector{T}, forwards::AbstractVe
         wingMinVols[i] = (minVols[1], minVols[nb])
     end
     #the cache keeps, under the key 0, the lower bounds of the outer coefficients of each step (left, right)
-    return BSplineAHSurface(collect(ttes), collect(forwards), z, knotsList, coeffs, prices, priceMap, Dict{Int,Any}(0 => wingMinVols), scheme,
-        scheme == :adjoint || scheme == :p1 || isFEMScheme(scheme) ? states : Vector{T}[])
+    return BSplineAHSurface(collect(ttes), collect(forwards), z, knotsList, coeffs, prices, priceMap, strikeKernels === nothing ? Dict{Int,Any}(0 => wingMinVols) : Dict{Int,Any}(0 => wingMinVols, AH_BSPLINE_KEY => strikeKernels), scheme,
+        scheme == :adjoint || scheme == :p1 || isFEMScheme(scheme) ? states : Vector{T}[], substeps)
 end
+"""
+    AHLinearStep(z, Pprev, B, dt, K, scheme, geometry)
+
+one implicit step (scheme=:adjoint or :p1) from the state `Pprev`, with its out-of-the-money prices at the strikes K, and their
+derivatives in the coefficients of the local volatility. The state u solves a tridiagonal system M(σ²) u = b, whose matrix is linear in σ²,
+and the prices are linear in u, by weights computed once. The derivative along σ̇ is then M u̇ = -Ṁ u, with the factorization of M:
+one back-substitution per coefficient, instead of the dual numbers of the automatic differentiation in the whole step.
+"""
+struct AHLinearStep{T}
+    scheme::Symbol
+    B::Matrix{T}
+    v::Vector{T}    #dt σ²
+    dv::Vector{T}
+    σ::Vector{T}
+    lo::Vector{T}   #weights of the neighbours in the rows of the step: M's entries are linear in v
+    up::Vector{T}
+    dl::Vector{T}   #factorization of M: multipliers, inverse pivots, super-diagonal
+    piv::Vector{T}
+    du::Vector{T}
+    b::Vector{T}
+    u::Vector{T}    #probabilities (:adjoint), nodal densities (:p1, zero at the ends)
+    du_::Vector{T}
+    W::Matrix{T}    #price weights of u, one column per strike (contiguous along the grid)
+    range::Vector{UnitRange{Int}}
+    wa::Vector{T}   #weights of the at-the-money call
+    ends::Matrix{T} #:p1, weights of the absorbed masses at the two ends, per strike
+    price::Vector{T}
+    dprice::Vector{T}
+    z::Vector{T}
+    dt::T
+end
+function AHLinearStep(z::Vector{T}, Pprev, B, dt, K, scheme, geometry) where {T}
+    n = length(z); lo = zeros(T, n); up = zeros(T, n); nK = length(K)
+    W = zeros(T, n, nK); ends = zeros(T, 2, nK); wa = zeros(T, n)
+    if scheme == :adjoint
+        for j = 2:n-1
+            hm = log(z[j] / z[j-1]); hp = log(z[j+1] / z[j]); H = hm + hp
+            κ = ((exp(hp) - exp(-hm)) / H) / (2 / H * (expm1(hp) / hp + expm1(-hm) / hm))
+            lo[j] = (2κ / (H * hm) + 1 / H) / 2; up[j] = (2κ / (H * hp) - 1 / H) / 2
+        end
+        for (q, k) in enumerate(K)
+            ηk = ahKernelCoordinate(geometry, k)
+            for j = 1:n
+                W[j, q] = ahUnitPrice(geometry, z, j, k, ηk)
+            end
+        end
+        for j = 1:n
+            wa[j] = max(z[j] - 1, zero(T))
+        end
+        b = Vector{T}(Pprev)
+    else
+        for j = 2:n-1 #S = v x²/2
+            lo[j] = z[j]^2 / 2 / (z[j] - z[j-1]); up[j] = z[j]^2 / 2 / (z[j+1] - z[j])
+        end
+        for (q, k) in enumerate(K)
+            call = k >= 1
+            for j = 2:n-1
+                W[j, q] = ahHatPrice(z, j, k, call)
+            end
+            ends[1, q] = call ? max(z[1] - k, zero(T)) : max(k - z[1], zero(T)); ends[2, q] = call ? max(z[n] - k, zero(T)) : max(k - z[n], zero(T))
+        end
+        for j = 2:n-1
+            wa[j] = ahHatPrice(z, j, one(T), true)
+        end
+        b = Vector{T}(Pprev)
+    end
+    range = [(a = findfirst(!iszero, view(W, :, q)); a === nothing ? (1:0) : (a:findlast(!iszero, view(W, :, q)))) for q = 1:nK]
+    return AHLinearStep{T}(scheme, B, zeros(T, n), zeros(T, n), zeros(T, n), lo, up, zeros(T, n), zeros(T, n), zeros(T, n), b, zeros(T, n), zeros(T, n), W, range, wa, ends, zeros(T, nK), zeros(T, nK), z, dt)
+end
+"out-of-the-money price at k (put below one) of a unit probability at the grid point j, spread by its kernel"
+function ahUnitPrice(g::StrikeKernels, z, j, k, q=ahKernelCoordinate(g, k))
+    call = k >= 1
+    j > q && return call ? z[j] - k : zero(k)
+    j < q - 2 && return call ? zero(k) : k - z[j]
+    return strikePartial(g, j, k, call)
+end
+"index of the last knot at or below k"
+ahKernelCoordinate(g::StrikeKernels, k) = searchsortedlast(g.s, k)
+ahKernelCoordinate(::NamedTuple, k) = log(k)
+function ahUnitPrice(g::NamedTuple, z, j, k, yk=log(k))
+    call = k >= 1
+    g.lo[j] >= yk && return call ? z[j] - k : zero(k)
+    g.hi[j] <= yk && return call ? zero(k) : k - z[j]
+    p = ahKernelPartial((degree=g.degree, h=g.h, c=g.c, w=g.w, P=z), j, k)
+    return call ? p : p - (z[j] - k)
+end
+"∫ of the out-of-the-money payoff against the hat function of the grid point j"
+function ahHatPrice(z, j, k, call)
+    a, x, b = z[j-1], z[j], z[j+1]
+    (call ? k <= a : k >= b) && return (b - a) / 2 * abs((a + x + b) / 3 - k)
+    (call ? k >= b : k <= a) && return zero(k)
+    c(y) = (call ? max(y - k, zero(k)) : max(k - y, zero(k)))^3 / 6
+    return (c(b) - c(x)) / (b - x) - (c(x) - c(a)) / (x - a)
+end
+"the state and the prices for the coefficients coef"
+function solve!(s::AHLinearStep{T}, coef) where {T}
+    n = length(s.z); mul!(s.σ, s.B, coef); v, lo, up, dl, piv, du, u, b = s.v, s.lo, s.up, s.dl, s.piv, s.du, s.u, s.b
+    @inbounds @simd for j = 1:n
+        v[j] = s.dt * s.σ[j]^2
+    end
+    if s.scheme == :adjoint #(I - dt G)ᵀ P = Pprev
+        piv[1] = one(T); u[1] = b[1]
+        @inbounds for j = 2:n
+            du[j-1] = -v[j] * lo[j]                       #row j-1, column j
+            dl[j] = -v[j-1] * up[j-1] * piv[j-1]           #multiplier
+            piv[j] = 1 / (1 + v[j] * (lo[j] + up[j]) - dl[j] * du[j-1])
+            u[j] = b[j] - dl[j] * u[j-1]
+        end
+        u[n] *= piv[n]
+        @inbounds for j = n-1:-1:1
+            u[j] = (u[j] - du[j] * u[j+1]) * piv[j]
+        end
+    else
+        z = s.z
+        @inbounds for j = 2:n-1
+            a = z[j] - z[j-1]; h = z[j+1] - z[j]
+            j < n - 1 && (du[j] = h / 6 - v[j+1] * lo[j+1])   #S_{j+1}/d_j
+            d = (a + h) / 3 + v[j] * (lo[j] + up[j])
+            if j == 2
+                piv[j] = 1 / d; u[j] = b[j]
+            else
+                dl[j] = (a / 6 - v[j-1] * up[j-1]) * piv[j-1]
+                piv[j] = 1 / (d - dl[j] * du[j-1]); u[j] = b[j] - dl[j] * u[j-1]
+            end
+        end
+        u[1] = u[n] = zero(T); u[n-1] *= piv[n-1]
+        @inbounds for j = n-2:-1:2
+            u[j] = (u[j] - du[j] * u[j+1]) * piv[j]
+        end
+    end
+    weigh!(s.price, s, u)
+    if s.scheme == :p1
+        for q in eachindex(s.price)
+            s.price[q] += s.ends[1, q] * endMass(s, 1, u, v) + s.ends[2, q] * endMass(s, 2, u, v)
+        end
+    end
+    return s
+end
+function weigh!(p, s::AHLinearStep{T}, u) where {T}
+    @inbounds for q in eachindex(p)
+        a = zero(T)
+        @simd for j in s.range[q]
+            a += s.W[j, q] * u[j]
+        end
+        p[q] = a
+    end
+end
+"point mass at an end (1: low, 2: high) of the linear finite elements: the weak mass of the end less that of the adjacent hat"
+function endMass(s::AHLinearStep, e, u, v)
+    n = length(s.z); z = s.z
+    return e == 1 ? s.b[1] + v[2] * s.lo[2] * u[2] - (z[2] - z[1]) * u[2] / 6 : s.b[n] + v[n-1] * s.up[n-1] * u[n-1] - (z[n] - z[n-1]) * u[n-1] / 6
+end
+atmPrice(s::AHLinearStep) = dot(s.wa, s.u) + (s.scheme == :p1 ? endMass(s, 2, s.u, s.v) * (s.z[end] - 1) : zero(eltype(s.u)))
+"derivative of the state along dcoef: M u̇ = -Ṁ u"
+function stateTangent!(s::AHLinearStep{T}, dcoef) where {T}
+    n = length(s.z); mul!(s.dv, s.B, dcoef); dv, lo, up, dl, piv, du, u, t = s.dv, s.lo, s.up, s.dl, s.piv, s.du, s.u, s.du_
+    @inbounds @simd for j = 1:n
+        dv[j] *= 2s.dt * s.σ[j]
+    end
+    first, last = s.scheme == :adjoint ? (1, n) : (2, n - 1)
+    @inbounds for j = first:last #both matrices have columns v_j (−lo, lo + up, −up) in the rows j-1, j, j+1, off the constant part
+        f = -dv[j] * (lo[j] + up[j]) * u[j]
+        j > 1 && (f += dv[j-1] * up[j-1] * u[j-1]); j < n && (f += dv[j+1] * lo[j+1] * u[j+1])
+        t[j] = f - (j > first ? dl[j] * t[j-1] : zero(T))
+    end
+    t[last] *= piv[last]
+    @inbounds for j = last-1:-1:first
+        t[j] = (t[j] - du[j] * t[j+1]) * piv[j]
+    end
+    s.scheme == :p1 && (t[1] = t[n] = zero(T))
+    return t
+end
+function endMassTangent(s::AHLinearStep, e)
+    n = length(s.z); z, u, t, v, dv = s.z, s.u, s.du_, s.v, s.dv
+    return e == 1 ? s.lo[2] * (dv[2] * u[2] + v[2] * t[2]) - (z[2] - z[1]) * t[2] / 6 : s.up[n-1] * (dv[n-1] * u[n-1] + v[n-1] * t[n-1]) - (z[n] - z[n-1]) * t[n-1] / 6
+end
+"derivative of the at-the-money price along dcoef"
+atmTangent!(s::AHLinearStep, coef, dcoef) = (t = stateTangent!(s, dcoef); dot(s.wa, t) + (s.scheme == :p1 ? endMassTangent(s, 2) * (s.z[end] - 1) : zero(eltype(t))))
+"derivatives of the prices along dcoef, in s.dprice"
+function tangent!(s::AHLinearStep, dcoef)
+    t = stateTangent!(s, dcoef); weigh!(s.dprice, s, t)
+    if s.scheme == :p1
+        e1, e2 = endMassTangent(s, 1), endMassTangent(s, 2)
+        for q in eachindex(s.dprice)
+            s.dprice[q] += s.ends[1, q] * e1 + s.ends[2, q] * e2
+        end
+    end
+    return s.dprice
+end
+
 "one step of the scheme of the surface from the masses Pprev"
-massStep(s::BSplineAHSurface, Pprev, σ, dt) = s.scheme == :p1 ? ahP1Step(s.z, Pprev, σ, dt) : isFEMScheme(s.scheme) ? ahKernelStep(s.z, Pprev, σ, dt; degree=AH_FEM_DEGREE[s.scheme], centred=femCentred(s.scheme)) : ahAdjointStep(s.z, Pprev, σ, dt)
+massStep(s::BSplineAHSurface, Pprev, σ, dt) = s.scheme == :p1 ? ahP1Step(s.z, Pprev, σ, dt) : isFEMScheme(s.scheme) ? ahKernelStep(s.z, Pprev, σ, dt; degree=AH_FEM_DEGREE[s.scheme], centred=femCentred(s.scheme)) : ahAdjointSteps(s.z, Pprev, σ, dt, s.substeps)
 
 """
 time interpolation of the linear finite elements (scheme=:p1). One step of size τ < Tᵢ - Tᵢ₋₁ from the previous expiry is not
@@ -1325,14 +1824,22 @@ end
 "normalized call price of the linear finite elements between expiries, from the interpolated total variance"
 p1PriceBetween(s::BSplineAHSurface, x, t) = blackScholesFormula(true, x, one(x), max(p1TotalVariance(s, log(x), t).w, zero(x)), one(x), one(x))
 
+"""
+the time of the step that gives the prices at t. Beyond the last expiry, the finite differences (scheme=:adjoint) continue the
+last step, of size t - Tₙ₋₁: the step is an M-matrix for any size, so that the prices stay free of arbitrage, and they are those
+of the diffusion of `dupireLocalVolatilityAt`. The other schemes on masses keep the prices of the last expiry (the linear
+finite elements extrapolate the total variance instead, `p1TotalVariance`).
+"""
+stepTime(s::BSplineAHSurface, t) = s.scheme == :adjoint ? t : min(t, s.expiries[end])
 "normalized call prices on the grid at time t"
 function pricesOnGrid(s::BSplineAHSurface, t)
     if t >= s.expiries[end]
         #finite elements: the extrapolated total variance; the other schemes have no step beyond the last expiry
+        #(the finite differences continue the last step, below)
         t > s.expiries[end] && s.scheme == :p1 && return [j == 1 || j == length(s.z) ? max(1 - zj, zero(zj)) : p1PriceBetween(s, zj, t) for (j, zj) in enumerate(s.z)]
-        return s.prices[end]
+        (s.scheme == :adjoint && t > s.expiries[end]) || return s.prices[end]
     end
-    i = searchsortedfirst(s.expiries, t)
+    i = min(searchsortedfirst(s.expiries, t), length(s.expiries))
     abs(t - s.expiries[i]) < 1e-12 && return s.prices[i]
     s.scheme == :p1 && return [j == 1 || j == length(s.z) ? max(1 - zj, zero(zj)) : p1PriceBetween(s, zj, t) for (j, zj) in enumerate(s.z)]
     t0 = i == 1 ? zero(t) : s.expiries[i-1]
@@ -1341,7 +1848,7 @@ function pricesOnGrid(s::BSplineAHSurface, t)
         prevP = i == 1 ? [zj == 1 ? one(t) : zero(t) for zj in s.z] : s.masses[i-1]
         P = massStep(s, prevP, σ, t - t0)
         s.scheme == :p1 && (d = ahP1Map(s.z, P); return [ahDensityPrice(d, zk) for zk in s.z])
-        isFEMScheme(s.scheme) && (d = ahKernelMap(s.z, P; degree=AH_FEM_DEGREE[s.scheme]); return [ahKernelPrice(d, zk) for zk in s.z])
+        isFEMScheme(s.scheme) && (d = ahKernelMap(s.z, P; degree=AH_FEM_DEGREE[s.scheme], spreadEnds=false); return [ahKernelPrice(d, zk) for zk in s.z])
         return ahMassPrices(s.z, P)
     end
     prev = i == 1 ? [max(1 - zj, zero(zj)) for zj in s.z] : s.prices[i-1]
@@ -1367,10 +1874,10 @@ gridSpline(s::BSplineAHSurface, c) = (sp = ahNaturalSpline(s.z, c); x -> ahSplin
 
 "normalized call price (forward 1) at forward moneyness x and time t, by the price map of the surface"
 function priceNormalized(s::BSplineAHSurface, x, t)
+    isKernelMap(s.priceMap) && return ahKernelPrice(kernelMapAt(s, t), x) #its support ends 1.5 spacings beyond the grid
     (x <= s.z[1] || x >= s.z[end]) && return max(1 - x, zero(x))
     isP1Between(s, t) && return p1PriceBetween(s, x, t)
     s.priceMap == :density && return ahDensityPrice(densityMapAt(s, t), x)
-    isKernelMap(s.priceMap) && return ahKernelPrice(kernelMapAt(s, t), x)
     s.priceMap == :box && return ahBoxPrice(boxMapAt(s, t), x)
     if s.priceMap == :linear #the point masses of the grid (one-pass Fokker-Planck formula): linear in the strike
         c = pricesOnGrid(s, t); j = clamp(searchsortedlast(s.z, x), 1, length(s.z) - 1); u = (x - s.z[j]) / (s.z[j+1] - s.z[j])
@@ -1401,7 +1908,7 @@ between expiries, this one step is not the model, whose prices there come from t
 """
 function densityMapAt(s::BSplineAHSurface, t)
     i = min(searchsortedfirst(s.expiries, t), length(s.expiries))
-    tt = min(t, s.expiries[end])
+    tt = stepTime(s, t)
     t0 = i == 1 ? zero(tt) : s.expiries[i-1]
     if s.scheme == :p1
         abs(tt - s.expiries[i]) < 1e-12 && return get!(() -> ahP1Map(s.z, s.masses[i]), s.cache, -i)
@@ -1411,22 +1918,23 @@ function densityMapAt(s::BSplineAHSurface, t)
     if s.scheme == :adjoint
         abs(tt - s.expiries[i]) < 1e-12 && return get!(() -> ahMassDensityMap(s.z, s.masses[i]), s.cache, -i)
         prevP = i == 1 ? [zj == 1 ? one(tt) : zero(tt) for zj in s.z] : s.masses[i-1]
-        return ahMassDensityMap(s.z, ahAdjointStep(s.z, prevP, ahBasisMatrix(s.knots[i], s.z) * s.coeffs[i], tt - t0))
+        return ahMassDensityMap(s.z, ahAdjointSteps(s.z, prevP, ahBasisMatrix(s.knots[i], s.z) * s.coeffs[i], tt - t0, s.substeps))
     end
     prev = i == 1 ? [max(1 - zj, zero(zj)) for zj in s.z] : s.prices[i-1]
     c = abs(tt - s.expiries[i]) < 1e-12 ? s.prices[i] : pricesOnGrid(s, tt)
     return ahStepDensityMap(s.z, interpolationNodes(s.z), c, prev, ahBasisMatrix(s.knots[i], s.z) * s.coeffs[i], tt - t0)
 end
 
-"the kernel price map at time t (the masses of the step containing t; the last expiry beyond it)"
+"the kernel price map at time t (the masses of the step containing t, see `stepTime` beyond the last expiry)"
 function kernelMapAt(s::BSplineAHSurface, t)
     i = min(searchsortedfirst(s.expiries, t), length(s.expiries))
-    tt = min(t, s.expiries[end])
-    deg = AH_KERNEL_DEGREE[s.priceMap]
-    abs(tt - s.expiries[i]) < 1e-12 && return get!(() -> ahKernelMap(s.z, s.masses[i]; degree=deg), s.cache, -i)
+    tt = stepTime(s, t)
+    deg = AH_KERNEL_DEGREE[s.priceMap]; ends = !isFEMScheme(s.scheme)
+    geometry = s.priceMap == :bspline ? s.cache[AH_BSPLINE_KEY] : ahKernelGeometry(s.z, deg; spreadEnds=ends)
+    abs(tt - s.expiries[i]) < 1e-12 && return get!(() -> ahKernelMap(s.z, s.masses[i]; geometry=geometry), s.cache, -i)
     t0 = i == 1 ? zero(tt) : s.expiries[i-1]
     prevP = i == 1 ? [zj == 1 ? one(tt) : zero(tt) for zj in s.z] : s.masses[i-1]
-    return ahKernelMap(s.z, massStep(s, prevP, ahBasisMatrix(s.knots[i], s.z) * s.coeffs[i], tt - t0); degree=deg)
+    return ahKernelMap(s.z, massStep(s, prevP, ahBasisMatrix(s.knots[i], s.z) * s.coeffs[i], tt - t0); geometry=geometry)
 end
 
 """
@@ -1439,14 +1947,14 @@ function localVolatility(s::BSplineAHSurface, x, t)
 end
 
 """
-    dupireLocalVolatilityAt(s::BSplineAHSurface, t; minDensity=1e-10)
+    dupireLocalVolatilityAt(s::BSplineAHSurface, t; minDensity=1e-100)
 
 Dupire local volatility of the surface at time t, σ²(t, x) = ∂ₜc / (½x²∂ₓₓc), as a function of the forward moneyness x:
 the local volatility of the diffusion with the prices of the model at all times. Between two expiries, the prices of the
-model are those of one implicit step of size τ = t - Tᵢ₋₁, c(τ) = (I - τGᵢ)⁻¹cᵢ₋₁ (arbitrage-free in τ), whose time
-derivative is exactly ∂τc = ((I - τGᵢ)⁻¹c(τ) - c(τ)) / τ: one more step of the same size. It is evaluated at the grid
-points, ∂ₓₓc being the density Pₖ / ½(zₖ₊₁ - zₖ₋₁) (the second divided difference of the grid prices), and interpolated by a
-natural cubic spline in log x through the grid points where the density exceeds `minDensity` times its peak, flat beyond.
+model are those of the N = `substeps` implicit steps of size τ/N, τ = t - Tᵢ₋₁ (arbitrage-free in τ). The time derivative of the
+masses is exactly dP/dτ = GᵢᵀQ, Q the masses of one more step of size τ/N, so that at a grid point σ² = σᵢ² Q/P up to a factor
+1 + O(h²) of the grid, without any difference of prices. It is interpolated by a natural cubic spline in log x through the grid
+points where the density exceeds `minDensity` times its peak, flat beyond.
 It equals σᵢ just after Tᵢ₋₁ and departs from it during the step: σᵢ itself, used in a continuous-time diffusion, does not
 reprice the vanillas of the model. Needs scheme=:adjoint or :p1.
 
@@ -1456,7 +1964,7 @@ from the exact prices, slopes and densities of the two expiries), constant in t 
 constant forward variance of `p1TotalVariance` beyond the last expiry; zero where g ≤ 0 (no density) and beyond the inner
 grid points the variance is flat in y.
 """
-function dupireLocalVolatilityAt(s::BSplineAHSurface, t; minDensity=1e-10)
+function dupireLocalVolatilityAt(s::BSplineAHSurface, t; minDensity=1e-100)
     if s.scheme == :p1
         return function (x)
             y = log(x); v = p1TotalVariance(s, y, t)
@@ -1471,15 +1979,17 @@ function dupireLocalVolatilityAt(s::BSplineAHSurface, t; minDensity=1e-10)
     τ = max(t - t0, 1e-8)
     σ = ahBasisMatrix(s.knots[i], z) * s.coeffs[i]
     Pprev = i == 1 ? [zj == 1 ? one(eltype(z)) : zero(eltype(z)) for zj in z] : s.masses[i-1]
-    P = ahAdjointStep(z, Pprev, σ, τ)
-    c = ahMassPrices(z, P); c2 = ahMassPrices(z, ahAdjointStep(z, P, σ, τ))
-    f = [k == 1 || k == n ? zero(eltype(P)) : P[k] / ((z[k+1] - z[k-1]) / 2) for k = 1:n]
-    fMax = maximum(f)
+    P = ahAdjointSteps(z, Pprev, σ, τ, s.substeps)
+    Q = ahAdjointStep(z, P, σ, τ / s.substeps) #one more sub-step: dP/dτ = GᵀQ
+    y = log.(z); fMax = maximum(k -> P[k] / (z[k+1] - z[k-1]), 2:n-1)
     keep = Int[]; v = eltype(P)[]
     for k in interpolationNodes(z)
-        (k == 1 || k == n || f[k] <= minDensity * fMax) && continue
-        v2 = (c2[k] - c[k]) / (τ * z[k]^2 * f[k] / 2)
-        v2 > 0 && (push!(keep, k); push!(v, sqrt(v2)))
+        (k == 1 || k == n || P[k] <= minDensity * fMax * (z[k+1] - z[k-1])) && continue
+        hm = y[k] - y[k-1]; hp = y[k+1] - y[k]; dz = z[k+1] - z[k-1]
+        #(Gg)ₖ = ½σₖ² ηₖ (the second divided difference of g), and that of the payoffs (xⱼ - xₖ)⁺ is one at k and zero elsewhere
+        κ = dz / (2 * ((z[k+1] - z[k]) / hp - (z[k] - z[k-1]) / hm))
+        η = (z[k] - z[k-1]) * (2κ / hm + 1) / (hm + hp)
+        push!(keep, k); push!(v, abs(σ[k]) * sqrt(η * dz / (2z[k]^2) * Q[k] / P[k]))
     end
     length(keep) < 3 && return x -> abs(ahLocalVol(s.knots[i], s.coeffs[i], x)) #t → Tᵢ₋₁: the limit is σᵢ
     sp = ahNaturalSpline(log.(z[keep]), v)
@@ -1506,9 +2016,9 @@ density of the model, without a numerical second derivative (the second differen
 interpolation of them, amplify the small errors of the prices on an irregular grid).
 """
 function densityNormalized(s::BSplineAHSurface, x, i::Int)
+    isKernelMap(s.priceMap) && return ahKernelDensityAt(kernelMapAt(s, s.expiries[i]), x)
     (x <= s.z[1] || x >= s.z[end]) && return zero(x)
     s.priceMap == :density && return ahDensityAt(densityMapAt(s, s.expiries[i]), x)
-    isKernelMap(s.priceMap) && return ahKernelDensityAt(kernelMapAt(s, s.expiries[i]), x)
     s.priceMap == :box && return ahBoxDensityAt(boxMapAt(s, s.expiries[i]), x)
     if s.scheme == :adjoint #the Fokker-Planck masses over their widths, linear in between
         z = s.z; P = s.masses[i]; n = length(z)
@@ -1526,7 +2036,7 @@ end
 "the masses of the grid points at time t (schemes on masses): those of the expiry, or one step of size t - Tᵢ₋₁"
 function massesAt(s::BSplineAHSurface, t)
     i = min(searchsortedfirst(s.expiries, t), length(s.expiries))
-    tt = min(t, s.expiries[end])
+    tt = stepTime(s, t)
     abs(tt - s.expiries[i]) < 1e-12 && return s.masses[i]
     t0 = i == 1 ? zero(tt) : s.expiries[i-1]
     prevP = i == 1 ? [zj == 1 ? one(tt) : zero(tt) for zj in s.z] : s.masses[i-1]
@@ -1539,10 +2049,10 @@ normalized out-of-the-money put price E[(x - X)⁺] at forward moneyness x and t
 and kernel maps (full relative precision far out of the money), by put-call parity otherwise
 """
 function putNormalized(s::BSplineAHSurface, x, t)
+    isKernelMap(s.priceMap) && return ahKernelPut(kernelMapAt(s, t), x)
     x <= s.z[1] && return zero(x)
     x >= s.z[end] && return x - 1
     s.priceMap == :box && return ahBoxPut(boxMapAt(s, t), x)
-    isKernelMap(s.priceMap) && return ahKernelPut(kernelMapAt(s, t), x)
     if s.scheme == :p1
         isP1Between(s, t) && return blackScholesFormula(false, x, one(x), max(p1TotalVariance(s, log(x), t).w, zero(x)), one(x), one(x))
         x < 1 && return ahP1OTM(p1SliceAt(s, min(searchsortedfirst(s.expiries, t), length(s.expiries))).slice, x)[1]

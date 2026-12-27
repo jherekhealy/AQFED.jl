@@ -10,8 +10,11 @@
 #   above(m, a, b)   1 if a >= b; digital, or smoothed for AD (Logistic(eps): over a fraction eps of the level b)
 #   anyBelow(m, x, b), allAbove(m, x, b)   for a tuple x: 1 if some x_i <= b, 1 if every x_i >= b
 #   between(m, x, lo, hi)                1 if lo <= x <= hi
-#   touch(level; dir = :up, from = 0, to) do st, m ... end   a rule run when S reaches the level, monitored continuously
+#   touch(level; dir = :up, from = 0, to, lag = 0) do st, m ... end   a rule run when S reaches the level, monitored continuously
 #                    (backward pricer only, PathPDE; discretize(product, dates) monitors it on dates for Monte Carlo)
+#   touch([115, 130]; dir = :up, to = [0.5, 1.0]) do ...  a step barrier: 115 up to 0.5, then 130 up to 1
+#   choice(dates; by = :holder, lag = 0) do st, m ... end   the rule returns a tuple of options, each one an effect, a tuple of
+#                    effects or () (nothing happens). The holder (or the :issuer) takes the best one for him (backward only)
 #   m.k, m.isLast    position of this date in the rule's schedule, and whether it is the last one
 #   set(x = ...), pay(date, amount)       new state value, cash flow (discounted by the engine)
 #   terminate(p)     the product ends (p = 1, or a smoothed indicator): later payments are scaled by the survival
@@ -37,7 +40,7 @@ import Random: seed!
 import AQFED.Random: AbstractRNGSeq, Chacha8SIMD, ScrambledSobolSeq, Owen, ScramblingRngAdapter, Blabla8
 import AQFED.TermStructure: HestonModel, DoubleHestonModel, LocalVolatilityModel
 import AQFED.MonteCarlo as MC
-export Product, on, touch, discretize, set, pay, terminate, above, anyBelow, allAbove, between, poly, bermudan, exercise, seasoned
+export Product, on, touch, choice, discretize, set, pay, terminate, above, anyBelow, allAbove, between, poly, bermudan, exercise, seasoned
 export Digital, Logistic
 
 # ---- run options: digital or smoothed indicators ----
@@ -69,18 +72,42 @@ struct PRule{F}
     lag::Float64
     f::F
 end
-# A rule run at the first time S reaches the level, monitored continuously between `from` and `to`.
+# A rule run at the first time S reaches the level, monitored continuously between `from` and `to`. As for `on`, the payment
+# date m.payDate is the time of the hit m.t plus the lag. A step barrier has one level by period: level[k] is monitored from
+# to[k-1] (from, for the first one) to to[k].
 struct TouchRule{F}
-    level::Float64
+    level::Vector{Float64}
     dir::Symbol
     from::Float64
-    to::Float64
+    to::Vector{Float64}
+    lag::Float64
     f::F
 end
-function touch(f, level::Real; dir::Symbol, from::Real=0.0, to::Real)
+touch(f, level::Real; dir::Symbol, from::Real=0.0, to::Real, lag::Real=0.0) = touch(f, [level]; dir=dir, from=from, to=[to], lag=lag)
+function touch(f, levels::AbstractVector{<:Real}; dir::Symbol, from::Real=0.0, to::AbstractVector{<:Real}, lag::Real=0.0)
     dir in (:up, :down) || error("dir must be :up or :down")
-    from < to || error("the monitoring window [$from, $to] is empty")
-    return TouchRule(Float64(level), dir, Float64(from), Float64(to), f)
+    length(levels) == length(to) > 0 || error("a step barrier needs one end of period by level: $(length(levels)) levels, $(length(to)) ends")
+    issorted(vcat(from, to); lt=<=) || error("the monitoring window [$from, $(join(to, ", "))] is empty or not increasing")
+    return TouchRule(Float64.(collect(levels)), dir, Float64(from), Float64.(collect(to)), Float64(lag), f)
+end
+# (level, from, to) of each period
+periods(r::TouchRule) = [(r.level[k], k == 1 ? r.from : r.to[k-1], r.to[k]) for k in eachindex(r.level)]
+# the level at a date, the one reached first between two periods. Nothing outside of the window.
+function levelAt(r::TouchRule, t)
+    ls = [l for (l, a, b) in periods(r) if a - 1e-10 <= t <= b + 1e-10]
+    return isempty(ls) ? nothing : r.dir === :up ? minimum(ls) : maximum(ls)
+end
+
+# A rule which returns several options: the holder takes the one with the largest value, the issuer the one with the smallest.
+struct ChoiceRule{F}
+    dates::Vector{Float64}
+    lag::Float64
+    f::F
+    by::Symbol
+end
+function choice(f, dates; by::Symbol=:holder, lag=0.0)
+    by in (:holder, :issuer) || error("by must be :holder or :issuer")
+    return ChoiceRule(sort(Float64.(vcat(collect(dates)))), Float64(lag), f, by)
 end
 
 on(f, dates::Real; lag=0.0) = PRule([Float64(dates)], Float64(lag), f)
@@ -96,10 +123,11 @@ const Entry = NamedTuple{(:g, :t, :tp, :k, :j, :last),Tuple{Int,Float64,Float64,
 
 # Entries in the order they run: by date, then by declaration order of the rule. j is the position of the date in
 # the rule's schedule (m.k in the rule) and last marks its final date (m.isLast).
-function rawEntries(rules)
+function rawEntries(rules; backward=false)
     raw = NamedTuple{(:t, :k, :tp, :j, :last),Tuple{Float64,Int,Float64,Int,Bool}}[]
     any(r -> r isa TouchRule, rules) &&
         error("touch rules are monitored continuously: use PathPDE.priceBackward, or discretize(product, dates) to monitor on dates")
+    backward || !any(r -> r isa ChoiceRule, rules) || error("a choice is priced backward only: use PathPDE.priceBackward")
     for (k, r) in enumerate(rules), (j, t) in enumerate(r.dates)
         push!(raw, (t=t, k=k, tp=t + r.lag, j=j, last=j == length(r.dates)))
     end
@@ -110,7 +138,7 @@ function finishEntries(raw)
     ds = sort(unique([e.t for e in raw]))
     return ds, Entry[(g=findfirst(==(e.t), ds), t=e.t, tp=e.tp, k=e.k, j=e.j, last=e.last) for e in raw]
 end
-compileProduct(prod::Product) = finishEntries(rawEntries(prod.rules))
+compileProduct(prod::Product; kw...) = finishEntries(rawEntries(prod.rules; kw...))
 
 # ---- the market of one path at one date ----
 
@@ -182,10 +210,11 @@ _survive(w, t::Tuple) = _survive(first(t) isa TerminateEffect ? w * (1 - first(t
 discretize(prod::Product, dates) = Product(prod.state, map(r -> _discretize(r, dates), prod.rules))
 _discretize(r, dates) = r
 function _discretize(r::TouchRule, dates)
-    ds = filter(t -> r.from <= t <= r.to, Float64.(collect(dates)))
-    isempty(ds) && error("no date in the monitoring window [$(r.from), $(r.to)]")
-    return on(ds) do st, m
-        hit = r.dir === :up ? above(m, m.S, r.level) : above(m, r.level, m.S)
+    ds = sort(filter(t -> levelAt(r, t) !== nothing, Float64.(collect(dates))))
+    isempty(ds) && error("no date in the monitoring window [$(r.from), $(r.to[end])]")
+    levels = [levelAt(r, t) for t in ds]
+    return on(ds; lag=r.lag) do st, m
+        hit = r.dir === :up ? above(m, m.S, levels[m.k]) : above(m, levels[m.k], m.S)
         map(x -> _onHit(x, hit, st), effects(r.f(st, m)))
     end
 end
@@ -216,28 +245,46 @@ function validate(rules::Tuple, state::NamedTuple, spots; aux=())
         error("the initial state cannot be built: ", sprint(showerror, err))
     end
     for (k, r) in enumerate(rules)
-        m = PathMarket(Digital(), S0s, S0s, r.dates[1], r.dates[1] + r.lag, aux, 1, length(r.dates) == 1)
+        dates = r isa TouchRule ? [r.from] : r.dates
+        market(j) = PathMarket(Digital(), S0s, S0s, dates[j], dates[j] + r.lag, aux, j, !(r isa TouchRule) && j == length(dates))
+        m = market(1)
         out = try
             r.f(st0, m)
         catch err
-            error("rule $k (first date $(r.dates[1])) fails on a trial path: ", sprint(showerror, err))
+            error("rule $k (first date $(dates[1])) fails on a trial path: ", sprint(showerror, err))
         end
-        for x in effects(out)
+        if r isa ChoiceRule
+            out isa Tuple && length(out) > 1 || error("rule $k is a choice, it returns a tuple of two options or more, not a $(typeof(out))")
+        end
+        options = r isa ChoiceRule ? map(effects, out) : (effects(out),)
+        for x in Iterators.flatten(options)
             x isa Union{SetEffect,PayEffect,TerminateEffect} ||
                 error("rule $k returns a $(typeof(x)); a rule ends with set(...), pay(...), terminate(...) or a tuple of them")
             x isa PayEffect && !(x.amount isa Real) && error("rule $k pays a $(typeof(x.amount)), not a number")
             x isa TerminateEffect && !(x.p isa Real) && error("rule $k terminates with a $(typeof(x.p)), not a number")
         end
-        sets = _setsOf((;), effects(out))
-        for key in keys(sets)
+        for fx in options, (key, v) in pairs(_setsOf((;), fx))
             haskey(st0, key) || error("rule $k sets $key, which is not a state field (fields: $(join(keys(st0), ", ")))")
-            v, f = sets[key], st0[key]
+            f = st0[key]
             ok = (f isa Tuple && v isa Union{Tuple,AbstractVector} && length(v) == length(f)) || (f isa Real && v isa Real)
             ok || error("rule $k sets $key to a $(typeof(v)), but the field is a $(typeof(f))")
+        end
+        # the payment dates, on the other dates too. The state is the initial one there: a rule may fail for that reason.
+        foreach(fx -> _checkPayments(fx, k, dates[1]), options)
+        for j in 2:length(dates)
+            later = try
+                r.f(st0, market(j))
+            catch
+                break
+            end
+            foreach(fx -> _checkPayments(fx, k, dates[j]), r isa ChoiceRule ? map(effects, later) : (effects(later),))
         end
     end
     return nothing
 end
+_isLate(date, t) = date < t - 1e-9
+_checkPayments(fx, k, t) = foreach(x -> x isa PayEffect && _isLate(x.date, t) &&
+    error("rule $k pays at $(x.date), before its own date $t"), fx)
 validate(prod::Product, spots; aux=()) = validate(prod.rules, prod.state, spots; aux=aux)
 
 # ---- per-path engine ----
@@ -325,9 +372,9 @@ end
 bermudan(; state=(;), rules=(), exercise) = Bermudan(Product(state, Tuple(rules)), exercise)
 
 # Entries of the rules and of the exercise (rule index length(rules) + 1, after the rules of the same date).
-function compileProduct(bd::Bermudan)
+function compileProduct(bd::Bermudan; kw...)
     nr = length(bd.prod.rules)
-    raw = rawEntries(bd.prod.rules)
+    raw = rawEntries(bd.prod.rules; kw...)
     K = length(bd.ex.dates)
     append!(raw, [(t=t, k=nr + 1, tp=t, j=j, last=j == K) for (j, t) in enumerate(bd.ex.dates)])
     return finishEntries(raw)
@@ -426,6 +473,14 @@ end
 #      pay dates are in product time, m.k is the position in the original schedule, and m.S0 is the fixing S(0).
 # The past of a Bermudan is replayed without exercise (a live Bermudan was not exercised). A rule that reads m.aux
 # on a past date fails: the auxiliary states (the Heston variance) of the past are not observed.
+#
+# Touch rules: the fixings do not tell if a level was reached between two dates, so the past hits are given,
+#   seasoned(prod, τ, fixings; hits=[85.0 => 0.21, 125.0 => 0.4])     level => time of the hit, in the product clock
+# A hit runs the rule at its time, before the rules of the same date. A level reached again after the state has changed may be
+# listed again, and a hit that changes nothing may be left out. A past fixing beyond a level where the rule would act, without
+# the hit, is an error (the fixings may have more dates than the rules, for this check). The windows still open at τ go on, and today's spot beyond a level is a hit at τ.
+#
+# Past choices: choices=[0.25 => 2] gives the position of the option taken at each past date of a choice.
 
 # a rule (or an exercise clause) of the product clock, run on the simulation clock
 struct ClockShift{F,N}
@@ -441,6 +496,7 @@ end
 end
 @inline _simDate(x, τ) = x
 @inline _simDate(x::PayEffect, τ) = PayEffect(x.date - τ, x.amount)
+@inline _simDate(x::Tuple, τ) = map(y -> _simDate(y, τ), x)           # an option of a choice
 @inline (s::ClockShift)(st, m) = map(x -> _simDate(x, s.τ), effects(s.f(st, _productMarket(m, s))))
 struct ExerciseShift{F,N}
     c::ClockShift{F,N}
@@ -452,32 +508,101 @@ _spots(x) = Tuple(Float64.(x))
 
 _isPast(t, τ, fixings) = t < τ || (t == τ && haskey(fixings, t))
 
-# The rules run on the fixings of the past dates: (state, survival weight, pending payments (date, amount)).
-function _replay(prod::Product, entries, τ, fixings, S0s)
+_isBeyond(dir::Symbol, level, S) = dir === :up ? S >= level * (1 - 1e-10) : S <= level * (1 + 1e-10)
+_isTouch(r) = r isa TouchRule
+_changesNothing(st, fx) = _survive(1.0, fx) == 1 && merge(st, _setsOf((;), fx)) == st &&
+                          all(x -> !(x isa PayEffect) || iszero(x.amount), fx)
+
+# The past hits of the touch rules, as (time, level, rule), in the order of time.
+function _pastHits(touches, hits, τ)
+    out = Tuple{Float64,Float64,TouchRule}[]
+    for (level, t) in hits
+        0 <= t <= τ || error("the hit of the level $level at $t is not between the start date and the valuation time $τ")
+        i = findfirst(r -> any(((l, a, b),) -> isapprox(l, level; rtol=1e-10) && a <= t <= b, periods(r)), touches)
+        i === nothing && error("no touch rule monitors the level $level at $t (levels: $(join(unique(l for r in touches for l in r.level), ", ")))")
+        push!(out, (Float64(t), Float64(level), touches[i]))
+    end
+    return sort!(out; by=first)
+end
+
+# The rules run on the fixings of the past dates and on the past hits: (state, survival weight, pending payments (date, amount)).
+function _replay(prod::Product, entries, τ, fixings, S0s, touches=(), hits=(), choices=())
     st = initState(prod.state, PathMarket(Digital(), S0s, S0s, 0.0, 0.0), Float64)
     w = 1.0
     pending = Tuple{Float64,Float64}[]
     nr = length(prod.rules)
-    for e in entries
-        _isPast(e.t, τ, fixings) || break
-        e.k > nr && continue                                # past exercise dates of a Bermudan: not exercised
-        iszero(w) && break
-        haskey(fixings, e.t) || error("no fixing for the past date $(e.t)")
-        Ss = _spots(fixings[e.t])
-        length(Ss) == length(S0s) || error("the fixing of $(e.t) has $(length(Ss)) spots, the start date $(length(S0s))")
-        m = PathMarket(Digital(), Ss, S0s, e, ())
+    function run(f, m, name)
         fx = try
-            effects(prod.rules[e.k].f(st, m))
+            effects(f(st, m))
         catch err
-            error("rule $(e.k) fails on the past date $(e.t): ", sprint(showerror, err))
+            error("$name fails on the past date $(m.t): ", sprint(showerror, err))
         end
         st = merge(st, map(v -> convertField(v, Float64), _setsOf((;), fx)))
         for x in fx
-            x isa PayEffect && x.date > τ && push!(pending, (x.date, w * Float64(x.amount)))
+            x isa PayEffect || continue
+            _isLate(x.date, m.t) && error("$name pays at $(x.date), before its own date $(m.t)")
+            x.date > τ && push!(pending, (x.date, w * Float64(x.amount)))
         end
         w = Float64(_survive(w, fx))
     end
+    past = _pastHits(touches, hits, τ)
+    next = 1
+    function runHits(t)
+        while next <= length(past) && past[next][1] <= t
+            th, level, r = past[next]
+            next += 1
+            iszero(w) || run(r.f, PathMarket(Digital(), (level,), S0s, th, th + r.lag), "the touch rule at $level")
+        end
+    end
+    # a fixing beyond a level, in a state where the rule does something: a hit is missing
+    function checkHits(t, S)
+        for r in touches
+            iszero(w) && return
+            level = levelAt(r, t)
+            level !== nothing && _isBeyond(r.dir, level, S) || continue
+            _changesNothing(st, effects(r.f(st, PathMarket(Digital(), (S,), S0s, t, t + r.lag)))) ||
+                error("the fixing $S of $t is beyond the level $level: give the time of the hit, hits=[$level => t]")
+        end
+    end
+    # the hits up to t, and the fixings which are not on a date of the rules: they only show the missing hits
+    dates = Set(e.t for e in entries)
+    others = isempty(touches) ? Float64[] : sort([Float64(t) for t in keys(fixings) if 0 <= t <= τ && !(t in dates)])
+    function advance(t)
+        while !isempty(others) && others[1] < t
+            s = popfirst!(others)
+            runHits(s)
+            checkHits(s, _spots(fixings[s])[1])
+        end
+        runHits(min(t, τ))
+    end
+    for (i, e) in enumerate(entries)
+        _isPast(e.t, τ, fixings) || break
+        isTouched = !isempty(touches) && !iszero(w) && haskey(fixings, e.t)
+        if isTouched && (i == 1 || entries[i-1].t < e.t)
+            advance(e.t)
+            checkHits(e.t, _spots(fixings[e.t])[1])
+        end
+        iszero(w) && break
+        if e.k <= nr                                        # past exercise dates of a Bermudan: not exercised
+            haskey(fixings, e.t) || error("no fixing for the past date $(e.t)")
+            Ss = _spots(fixings[e.t])
+            length(Ss) == length(S0s) || error("the fixing of $(e.t) has $(length(Ss)) spots, the start date $(length(S0s))")
+            rule = prod.rules[e.k]
+            f = rule isa ChoiceRule ? (st, m) -> rule.f(st, m)[_pastChoice(choices, e.t)] : rule.f
+            run(f, PathMarket(Digital(), Ss, S0s, e, ()), "rule $(e.k)")
+        end
+        # the rules of the date may have made a level active
+        isTouched && (i == length(entries) || entries[i+1].t > e.t) && checkHits(e.t, _spots(fixings[e.t])[1])
+    end
+    advance(Inf)
     return st, w, pending
+end
+
+function _pastChoice(choices, t)
+    for (date, k) in choices
+        isapprox(date, t; atol=1e-10) && return Int(k)
+    end
+    error("the option taken at the past date $t is missing, choices=[$t => k]")
 end
 
 # the future of the rules, on the simulation clock, after the first rule (pending payments and survival weight)
@@ -486,33 +611,48 @@ function _futureRules(rules, τ, fixings, S0s, pending, w)
     first = on(0.0) do st, m
         (pays..., terminate(1 - w))
     end
-    future = PRule[]
+    future = Union{PRule,TouchRule,ChoiceRule}[]
     for r in rules
+        if r isa TouchRule
+            left = findall(>(τ), r.to)
+            isempty(left) || push!(future, TouchRule(r.level[left], r.dir, max((left[1] == 1 ? r.from : r.to[left[1]-1]) - τ, 0.0),
+                r.to[left] .- τ, r.lag, ClockShift(r.f, Float64(τ), 0, S0s)))
+            continue
+        end
         keep = findall(t -> !_isPast(t, τ, fixings), r.dates)
         isempty(keep) && continue
-        push!(future, PRule(r.dates[keep] .- τ, r.lag, ClockShift(r.f, Float64(τ), keep[1] - 1, S0s)))
+        f = ClockShift(r.f, Float64(τ), keep[1] - 1, S0s)
+        push!(future, r isa ChoiceRule ? ChoiceRule(r.dates[keep] .- τ, r.lag, f, r.by) : PRule(r.dates[keep] .- τ, r.lag, f))
     end
     # the first rule only when the past left a payment or a partial survival (so the grid is unchanged otherwise)
     return isempty(pending) && w == 1 ? Tuple(future) : (first, future...)
 end
 
-function seasoned(prod::Product, τ::Real, fixings::AbstractDict)
+# (product, entries, touch rules) with the rules on dates only: the entries give the position of a rule among those
+function _split(prod::Product)
+    touches = filter(_isTouch, prod.rules)
+    return Product(prod.state, filter(!_isTouch, prod.rules)), touches
+end
+function _pastOf(prod::Product, dated, entries, touches, τ, fixings, hits, choices)
     haskey(fixings, 0.0) || error("fixings[0.0], the fixing of the start date, is missing")
+    isempty(hits) || !isempty(touches) || error("hits are given, but the product has no touch rule")
     S0s = _spots(fixings[0.0])
-    _, entries = compileProduct(prod)
-    st, w, pending = _replay(prod, entries, τ, fixings, S0s)
-    return Product(st, _futureRules(prod.rules, τ, fixings, S0s, pending, w))
+    isempty(touches) || length(S0s) == 1 || error("touch rules are for one asset")
+    st, w, pending = _replay(dated, entries, τ, fixings, S0s, touches, hits, choices)
+    return Product(st, _futureRules(prod.rules, τ, fixings, S0s, pending, w)), S0s
 end
 
-function seasoned(bd::Bermudan, τ::Real, fixings::AbstractDict)
-    haskey(fixings, 0.0) || error("fixings[0.0], the fixing of the start date, is missing")
-    S0s = _spots(fixings[0.0])
-    _, entries = compileProduct(bd)
-    st, w, pending = _replay(bd.prod, entries, τ, fixings, S0s)
+function seasoned(prod::Product, τ::Real, fixings::AbstractDict; hits=(), choices=())
+    dated, touches = _split(prod)
+    return _pastOf(prod, dated, compileProduct(dated; backward=true)[2], touches, τ, fixings, hits, choices)[1]
+end
+
+function seasoned(bd::Bermudan, τ::Real, fixings::AbstractDict; hits=(), choices=())
+    dated, touches = _split(bd.prod)
+    future, S0s = _pastOf(bd.prod, dated, compileProduct(Bermudan(dated, bd.ex); backward=true)[2], touches, τ, fixings, hits, choices)
     keep = findall(t -> !_isPast(t, τ, fixings), bd.ex.dates)
     isempty(keep) && error("no exercise date after the valuation time $τ")
-    ex = Exercise(bd.ex.dates[keep] .- τ, ExerciseShift(ClockShift(bd.ex.f, Float64(τ), keep[1] - 1, S0s)))
-    return Bermudan(Product(st, _futureRules(bd.prod.rules, τ, fixings, S0s, pending, w)), ex)
+    return Bermudan(future, Exercise(bd.ex.dates[keep] .- τ, ExerciseShift(ClockShift(bd.ex.f, Float64(τ), keep[1] - 1, S0s))))
 end
 
 # Bermudan call or put on the basket sum_i w_i S_i, cubic regression on the basket over the strike.
@@ -709,42 +849,43 @@ function kiko(; obs, K, kiLevel, kiDir=:down, koLevel, koDir=:up, type=1, kind=:
         end])
 end
 
-# Conditional variance swap spread with knock-out (termsheet CFRV formula).
 # Touch options monitored continuously. oneTouch pays payout when S reaches the level, at once or at T. noTouch pays it at T if
 # neither level was reached (one of them may be nothing), doubleTouch is its complement, paid at once or at T.
-function oneTouch(; T, level, dir, payout=1.0, atHit=true, from=0.0, to=T)
-    Product(rules=[touch(level; dir=dir, from=from, to=to) do st, m
-        pay(atHit ? m.t : T, payout), terminate(1.0)
+# The payments are made `lag` after the hit or after T.
+function oneTouch(; T, level, dir, payout=1.0, atHit=true, from=0.0, to=T, lag=0.0)
+    Product(rules=[touch(level; dir=dir, from=from, to=to, lag=lag) do st, m
+        pay(atHit ? m.payDate : T + lag, payout), terminate(1.0)
     end, on(T) do st, m
         pay(T, 0.0)
     end])
 end
 _levels(lower, upper) = [(l, d) for (l, d) in ((lower, :down), (upper, :up)) if l !== nothing]
-function doubleTouch(; T, lower=nothing, upper=nothing, payout=1.0, atHit=true, from=0.0, to=T)
-    rules = Any[touch((st, m) -> (pay(atHit ? m.t : T, payout), terminate(1.0)), l; dir=d, from=from, to=to) for (l, d) in _levels(lower, upper)]
+function doubleTouch(; T, lower=nothing, upper=nothing, payout=1.0, atHit=true, from=0.0, to=T, lag=0.0)
+    rules = Any[touch((st, m) -> (pay(atHit ? m.payDate : T + lag, payout), terminate(1.0)), l; dir=d, from=from, to=to, lag=lag) for (l, d) in _levels(lower, upper)]
     Product(rules=push!(rules, on((st, m) -> pay(T, 0.0), T)))
 end
-function noTouch(; T, lower=nothing, upper=nothing, payout=1.0, from=0.0, to=T)
-    rules = Any[touch((st, m) -> terminate(1.0), l; dir=d, from=from, to=to) for (l, d) in _levels(lower, upper)]
-    Product(rules=push!(rules, on((st, m) -> pay(T, payout), T)))
+function noTouch(; T, lower=nothing, upper=nothing, payout=1.0, from=0.0, to=T, lag=0.0)
+    rules = Any[touch((st, m) -> terminate(1.0), l; dir=d, from=from, to=to, lag=lag) for (l, d) in _levels(lower, upper)]
+    Product(rules=push!(rules, on((st, m) -> pay(T + lag, payout), T)))
 end
 
 # kiko with both levels monitored continuously, and a rebate paid at the knock-out.
-function kikoTouch(; T, K, kiLevel, kiDir=:down, koLevel, koDir=:up, type=1, kind=:call, rebate=0.0)
+function kikoTouch(; T, K, kiLevel, kiDir=:down, koLevel, koDir=:up, type=1, kind=:call, rebate=0.0, lag=0.0)
     sgn = kind == :call ? 1.0 : -1.0
     Product(state=(ki=0.0,), rules=[
-        touch(koLevel; dir=koDir, to=T) do st, m
+        touch(koLevel; dir=koDir, to=T, lag=lag) do st, m
             active = type == 1 ? 1.0 : (type == 2 ? st.ki : 1 - st.ki)
-            pay(m.t, active * rebate), terminate(active)
+            pay(m.payDate, active * rebate), terminate(active)
         end,
         touch(kiLevel; dir=kiDir, to=T) do st, m
             set(ki = 1.0)
         end,
         on(T) do st, m
-            pay(T, st.ki * max(sgn * (m.S - K), 0.0))
+            pay(T + lag, st.ki * max(sgn * (m.S - K), 0.0))
         end])
 end
 
+# Conditional variance swap spread with knock-out (termsheet CFRV formula).
 function _condEquity(S2, days, N, vega1, K1, vega2, K2)
     v1 = vega1 / (2 * K1) .* (1.0e4 * 252 .* S2 ./ N .- K1^2 .* days ./ N)
     v2 = vega2 / (2 * K2) .* (1.0e4 * 252 .* S2 ./ N .- K2^2 .* days ./ N)
