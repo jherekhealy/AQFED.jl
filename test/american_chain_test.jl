@@ -2,6 +2,8 @@ using AQFED, Test, Random
 using AQFED.TermStructure, AQFED.American, AQFED.VolatilityModels
 import AQFED.American: priceAmerican
 import AQFED.FDM: AmericanFDPricer
+#already loaded when the whole suite is run
+isdefined(@__MODULE__, :loadAmericanSection) || include("american_calibration_data.jl")
 
 #chain of American options priced with the smile vol(y, τ), quotes of half spread h(price) and an error on the mid of `noise` half spreads
 function syntheticAmericanChain(pricer, market, τs, vol; noise = 0.0, rng = MersenneTwister(1), strikes = 60.0:5.0:150.0, bad = false)
