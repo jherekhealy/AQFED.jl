@@ -365,7 +365,7 @@ function solve!(ssolver::LowerBoundSolver{T}, s::TDMAPolicyIteration{T}, x::Abst
     s.callCount += 1
     s.averageLoop += (sorLoops - s.averageLoop) / s.callCount
     if (sorLoops == s.maxIterations)
-        println("policy iteration algorithm did not converge, error=", sqrt(errorSq))
+        @warn string("policy iteration algorithm did not converge, error=", sqrt(errorSq))
     end
 end
 
@@ -395,7 +395,7 @@ function solve!(ss::LowerBoundSolver{T}, s::PSOR{T}, x::AbstractArray{T}, d::Abs
         end
         rhoG = max(0.04, min(0.998, rhoG))
         s.Ω = 2.0 / (1.0 + sqrt(1 - rhoG^2))
-        println("using Ω=",s.Ω, " ",ss.m[end,end-1]," ",ss.m[end,end]," ",ss.m[end-1,end-1])
+        @debug string("using Ω=",s.Ω, " ",ss.m[end,end-1]," ",ss.m[end,end]," ",ss.m[end-1,end-1])
     end
     sorLoops = 0
     if s.guessType == GuessTDMA
@@ -433,7 +433,7 @@ function solve!(ss::LowerBoundSolver{T}, s::PSOR{T}, x::AbstractArray{T}, d::Abs
     s.callCount += 1
     s.averageLoop += (sorLoops - s.averageLoop) / s.callCount
     if (sorLoops == s.maxIterations)
-        println("PSOR algorithm did not converge, error=", sqrt(errorSq))
+        @warn string("PSOR algorithm did not converge, error=", sqrt(errorSq))
     end
 end
 #Allocation-free Brennan-Schwartz solver for A x = d with x >= lb, on the first n rows of the tridiagonal A.

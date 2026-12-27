@@ -272,8 +272,8 @@ function calibrateDiscreteLogLVG(tte::T, forward::T, strikes::AbstractVector{T},
                 end
                 fvec[i] = weights[i] * (mPrice - callPrices[i]) #FIXME what if forward not on list?
                 if isnan(fvec[i]) || isinf(fvec[i])
-                    println("σ ", σ, "\n θ ", θ)
-                    println("alpha ", α, "\n beta ", β, "\n gamma ", γ)
+                    @debug string("σ ", σ, "\n θ ", θ)
+                    @debug string("alpha ", α, "\n beta ", β, "\n gamma ", γ)
                     throw(DomainError(fvec, " fvec must be a number"))
                 end
             end

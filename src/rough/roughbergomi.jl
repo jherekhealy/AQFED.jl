@@ -166,7 +166,7 @@ function simulateImpliedVolatility(prng, model::Union{FlatRoughExp,FlatRoughBerg
             #v[i,nSim, tteIndex] = ... in for loop from i+1 to i+lagIndex!
         end
     end
-    println("elapsed ", elapsed)
+    @debug string("elapsed ", elapsed)
 
     for (i, ti) = enumerate(futureTimes[1:end-lagIndex])
         @inbounds price[i] = sum(Black.blackScholesFormula(true, 1.0, 1.0, v[i, sim], 1.0, 1.0) for sim = 1:nPaths)

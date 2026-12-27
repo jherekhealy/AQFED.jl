@@ -253,7 +253,7 @@ function computeCoeffsEQuadratic(s::Int, tte::T, strikes::AbstractVector{T}, α:
     lhsd[2m] = one(T)
     lhsdl[2m-1] = tanhm
     if isinf(tanhm) 
-        println(ωm ," ", zzi," ",β[m]," ",α[m] )
+        @debug string(ωm ," ", zzi," ",β[m]," ",α[m] )
         throw(DomainError(sinhm,"sinhm must be finite"))
     end
     rhs[2m] = zero(T)
@@ -426,13 +426,13 @@ function calibrateEQuadraticLVG(tte::T, forward::T, strikes::AbstractVector{T}, 
     #     # minValue*=10
     #     maxValue*=forward
     # end
-    println(s, " forward found ", strikes[s], " min ", minValue, " max ", maxValue, " a0 ", a0," atm ",priceAtm)
+    @debug string(s, " forward found ", strikes[s], " min ", minValue, " max ", maxValue, " a0 ", a0," atm ",priceAtm)
 
     transform = ClosedTransformation(minValue, maxValue)
     iter = 0
     basis = BSplineBasis(3, xBasis)
     knots = BSplines.knots(basis)
-    println("xBasis ", xBasis, " knots ", knots, "len knoths=", length(knots))
+    @debug string("xBasis ", xBasis, " knots ", knots, "len knoths=", length(knots))
     #strikeIndices = indices of strike in x. (PP version) x will contain forward.
     strikeIndices = max.(searchsortedlast.(Ref(x), strikes), 1)  # x[i]<=z<=x[i+1]
     l = min(m + 1, length(callPrices))
@@ -559,8 +559,8 @@ function calibrateEQuadraticLVG(tte::T, forward::T, strikes::AbstractVector{T}, 
                 end
                 fvec[i] = weights[i] * (mPrice - callPrices[i]) #FIXME what if forward not on list?
                 if isnan(fvec[i]) || isinf(fvec[i])
-                    println("σ ", σ, "\n θ ", θ)
-                    println("alpha ", α, "\n beta ", β, "\n gamma ", γ)
+                    @debug string("σ ", σ, "\n θ ", θ)
+                    @debug string("alpha ", α, "\n beta ", β, "\n gamma ", γ)
                     throw(DomainError(fvec, " fvec must be a number"))
                 end
             end
@@ -608,9 +608,9 @@ function calibrateEQuadraticLVG(tte::T, forward::T, strikes::AbstractVector{T}, 
     fvec = zeros(Float64, outlen)
     # fit = GaussNewton.optimize!(obj!,x0,fvec,autodiff=:forward)
     obj!(fvec, x0)
-    println(iter, " fit ", fit)
+    @debug string(iter, " fit ", fit)
     @. σ[1:l] = transform(x0)
-    println("σ=", σ)
+    @debug string("σ=", σ)
     γ = zeros(T, m)
     β = zeros(T, m)
     α = zeros(T, m)

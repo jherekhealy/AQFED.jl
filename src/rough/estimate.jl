@@ -37,7 +37,7 @@ end
 function estimateRHanSchied(tm, ivm)
     m = length(ivm)
     nFinal = Int(trunc(log2(m - 1))) - 2
-    println(nFinal)
+    @debug string(nFinal)
     ϑ = zeros(2^nFinal)
     r = zeros(nFinal)
     for n = 1:nFinal
@@ -123,7 +123,7 @@ end
 function realizedVolatilityCum(t, x, freq, durationMult; start=1)
     duration = freq * durationMult
     freqi = Int(trunc(length(t) / Int(trunc(t[end] / freq))))
-    println(freqi)
+    @debug string(freqi)
     smap = start:freqi:length(t)
     p = x[smap]
     ts = t[smap]
@@ -303,7 +303,7 @@ function simulatePath(rng, params::CharFuncPricing.CGMYParams, spot::Float64, tt
     y = exp.(x)
     cumDist = map(xi -> priceDigital(cfPricer, false, xi, 1.0, dt, 1.0), y)
     sort!(cumDist) #just in case there is some numerical error
-    println(cumDist)
+    @debug string(cumDist)
     lp = zeros(dimt + 1)
     lp[1] = lnspot
     next!(rng, u)

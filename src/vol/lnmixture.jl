@@ -111,7 +111,7 @@ else
      sol, lagr, crval, iact, nact, iter = solveQPcompact(B'*B, v'*B, amat, aind, bb, meq=2,factorized=false)
      sol
     catch e
-        println("error with c=",c)
+        @debug string("error with c=",c)
         A = zeros(T,(m,m))
         b = zeros(T,m)
         b[1] = one(T)

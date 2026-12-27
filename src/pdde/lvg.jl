@@ -135,7 +135,7 @@ function calibrateConstantLVG(tte::T, forward::T, strikes::AbstractVector{T}, ca
     a0 = atmVol*forward
     minValue = sqrt(2/tte)/50 # ch(sqrt(2/(tte*a[i]^2))*deltastrike) => divide by deltastrike
     maxValue = 1.0/minValue
-    println("forward found ",strikes[s]," min ",minValue, " max ",maxValue)
+    @debug string("forward found ",strikes[s]," min ",minValue, " max ",maxValue)
     
     transform = ClosedTransformation(minValue, maxValue)
    

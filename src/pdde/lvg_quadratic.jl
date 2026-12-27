@@ -397,7 +397,7 @@ function computeCoeffsQuadratic(s::Int, tte::T, strikes::AbstractVector{T}, α::
     lhsd[2m] = one(TA)
     lhsdl[2m-1] = tanhm
     if isinf(tanhm)
-        println(ωm, " ", zzi, " ", β[m], " ", α[m])
+        @debug string(ωm, " ", zzi, " ", β[m], " ", α[m])
         throw(DomainError(sinhm, "sinhm must be finite"))
     end
     rhs[2m] = zero(T)
@@ -870,8 +870,8 @@ function calibrateQuadraticLVG(tte::T, forward::T, strikes::AbstractVector{T}, c
                 end
                 fvec[i] = weights[i] * (mPrice - callPrices[i]) #FIXME what if forward not on list?
                 if isnan(fvec[i]) || isinf(fvec[i])
-                    println("σ ", σ, "\n θ ", θ)
-                    println("alpha ", α, "\n beta ", β, "\n gamma ", γ)
+                    @debug string("σ ", σ, "\n θ ", θ)
+                    @debug string("alpha ", α, "\n beta ", β, "\n gamma ", γ)
                     throw(DomainError(fvec, " fvec must be a number"))
                 end
             end

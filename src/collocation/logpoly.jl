@@ -285,6 +285,6 @@ function fitLogMonotonic(xif, strikesf, w1, forward, cubic; deg = 3)
     fit = LeastSquaresOptim.optimize(obj, c0, LeastSquaresOptim.LevenbergMarquardt(); show_trace = false, autodiff = :forward)
     c0 = fit.minimizer
     isoc = IsotonicLogCollocation(Polynomials.Polynomial(c0[1:q]), Polynomials.Polynomial(c0[q+1:c0length]), cubic.σ, forward)
-    println(iter, " fitMonotonic ", LogPolynomial(isoc), " ", fit)
+    @debug string(iter, " fitMonotonic ", LogPolynomial(isoc), " ", fit)
     return isoc
 end

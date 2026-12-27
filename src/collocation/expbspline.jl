@@ -96,7 +96,7 @@ function adjustForward(lsc::ExpBSplineCollocation)
     theoForward = hermiteIntegral(lsc)
     lnTheo = log(theoForward)
     if isnan(lnTheo) || isinf(lnTheo)
-        println("inf forward ", theoForward, " ", lsc.g)
+        @debug string("inf forward ", theoForward, " ", lsc.g)
     else
      #    println("for ",theoForward)
         lnf = log(lsc.forward)
@@ -195,7 +195,7 @@ function firstMomentExpQuadraticBounded(x0t, x1t, a0, a1, a2)
       @assert _finiteD(value)
       
                 if isinf(value) || isnan(value)
-                    println("naninfo line190 ", e, " ", fi, " ", fip, " ", sqrtonec)
+                    @debug string("naninfo line190 ", e, " ", fi, " ", fip, " ", sqrtonec)
                     #return zero(x0t)
                 end
                 return value
@@ -221,7 +221,7 @@ function firstMomentExpQuadraticBounded(x0t, x1t, a0, a1, a2)
             end
             value = fdif / (2 * sqrtonec)
             if isnan(value) || isinf(value)
-                println("naninf line213 ", onec, " ", -x1t^2 * onec / 2 + a1 * x1t + a0, " a ",-x0t^2 * onec / 2 + a1 * x0t + a0," ea ", ea, " ", ebma, " dawson ", erfa, " ", erfb)
+                @debug string("naninf line213 ", onec, " ", -x1t^2 * onec / 2 + a1 * x1t + a0, " a ",-x0t^2 * onec / 2 + a1 * x0t + a0," ea ", ea, " ", ebma, " dawson ", erfa, " ", erfb)
             end
             return value
         end
@@ -248,7 +248,7 @@ function hermiteIntegralBounded(p::ExpBSplineCollocation{T,U}, ck, ckIndex::Int)
     end
     integral += firstMomentExtrapolationBounded(p, n, max(pp.x[n], ck), 300.0)
     if isnan(integral) || isinf(integral)
-        println(ck, " ", ckIndex, " inf integral ", p.g)
+        @debug string(ck, " ", ckIndex, " inf integral ", p.g)
         throw(DomainError("infinite integral"))
     end
     return integral

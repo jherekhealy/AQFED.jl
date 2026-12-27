@@ -68,7 +68,7 @@ function solveStrikeAt(pp::FastPP{2,T,TX},i::Int,strike) where {T,TX}
             return cki, i
         end
     end
-    println(allck, " ", pp.x[i], " ", pp.x[i+1], " ", a, " ", b, " ", c, " strike ", strike)
+    @debug string(allck, " ", pp.x[i], " ", pp.x[i+1], " ", a, " ", b, " ", c, " strike ", strike)
     throw(DomainError(strike, "strike not found"))
 end
 
@@ -155,7 +155,7 @@ end
 function adjustForward(lsc::BSplineCollocation)
     theoForward = hermiteIntegral(lsc)
     if isnan(theoForward) || isinf(theoForward)
-        println("inf forward ", theoForward, " ", lsc.g)
+        @debug string("inf forward ", theoForward, " ", lsc.g)
     else
         # println("for ",theoForward)
         lsc.g.a .+= lsc.forward - theoForward
@@ -222,7 +222,7 @@ function hermiteIntegralBounded(p::BSplineCollocation{2,T,U}, ck::Number, ckInde
     moment = (yn-slope*pp.x[n])*(1-cdfL) + slope*pdfL
     integral += moment
     if isnan(integral) || isinf(integral)
-        println(ck, " ", ckIndex, " inf integral ", p.g)
+        @debug string(ck, " ", ckIndex, " inf integral ", p.g)
         throw(DomainError("infinite integral"))
     end
 
@@ -286,7 +286,7 @@ function hermiteIntegralBounded(p::BSplineCollocation{3,T,U}, ck::Union{T,U}, ck
     moment = (yn-slope*pp.x[n])*(1-cdfL) + slope*pdfL
     integral += moment
     if isnan(integral) || isinf(integral)
-        println(ck, " ", ckIndex, " inf integral ", p.g)
+        @debug string(ck, " ", ckIndex, " inf integral ", p.g)
         throw(DomainError("infinite integral"))
     end
 # end
@@ -497,7 +497,7 @@ function fitBSplineGuess(strikes, prices, weights, τ, forward, discountDf; size
     amat, aind = convertSparse(copy(G'))
   
     α, lagr, crval, iact, nact, iter = solveQPcompact(M'*M, dvec, amat,aind, q,meq= 1, factorized=false)		
-    println(α)
+    @debug string(α)
     bspl = Spline(basis, α)
     isoc = BSplineCollocation(convert(FastPP{N,Float64,Float64},bspl),forward, BSplineCollocationCache(pdfCache,cdfCache))
     adjustForward(isoc)

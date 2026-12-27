@@ -1,5 +1,5 @@
 using AQFED.Math, AQFED.Black
-using Images
+using Colors, ColorVectorSpace
 
 abstract type FractalSolver end
 struct Householder <: FractalSolver end

@@ -1,5 +1,5 @@
 using AQFED.Math,AQFED.Random
-using Images
+using Colors, ColorVectorSpace
 using LinearAlgebra
 function curranFractal(w::Int, h::Int, xMin::T, xMax, yMin::TV, yMax; maxIter=32, accuracy=1e-8, coloring=SpectralColoring(),solver=FractalSRSolver(SuperHalley()),isLog=false) where {T,TV}
     nAsset = 10

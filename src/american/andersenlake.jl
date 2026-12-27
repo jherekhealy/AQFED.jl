@@ -685,7 +685,7 @@ function americanBoundaryPutQDP(
         iter += 1
         Sstar = Sstarn
         if isnan(Sstar) || Sstar == 0 || isinf(Sstar)
-            println(iter, "Sstar=", Sstar, fS, fSdS, fSd2S)
+            @debug string(iter, "Sstar=", Sstar, fS, fSdS, fSd2S)
             return 0.0
         end
     end

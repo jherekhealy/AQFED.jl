@@ -214,7 +214,7 @@ function priceEuropean(
         lambdaOpt = try 
             find_zero(objective, dGamma, Roots.QuadraticInverse(), atol=1e-8)
         catch e
-            println("Error while finding lower bound starting with ",dGamma,": ",e)
+            @debug string("Error while finding lower bound starting with ",dGamma,": ",e)
             dGamma            
         end
         dGammaStar = (lambdaOpt) / volGamma

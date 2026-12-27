@@ -152,7 +152,7 @@ function calibrateSABRSectionATM(tte::T, forward::T, axisTransforms::Vector{U}, 
 			logm = solveLogmoneyness(axisTransforms[i], yi,  z->varianceByLogmoneyness(s,z))
 			sqrt(varianceByLogmoneyness(s,logm))
 		catch exception
-			println("problem with ",yi," ",tte," ",forward," ",p)
+			@debug string("problem with ",yi," ",tte," ",forward," ",p)
 			throw(exception)
 		end
 			#println("ATMDELTAcalib",yi, " ", logm, " ",vol)

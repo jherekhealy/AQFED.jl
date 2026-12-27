@@ -1,4 +1,3 @@
-using COSMO, Convex
 using GoldfarbIdnaniSolver
 using SparseArrays, LinearAlgebra
 
@@ -18,7 +17,7 @@ function isArbitrageFree(strikes::Vector{T}, callPrices::Vector{T}, forward::T):
 			return (false, i)
 		end
 		if s0 >= s1
-			println("s0 > s1")
+			@debug string("s0 > s1")
 			return (false, i)
 		end
 		if s1 >= 0
@@ -193,7 +192,6 @@ function filterConvexPrices(
 		return strikes, callPrices, weights
 	end
 	n = length(callPrices)
-	z = Variable(n)
 	G = spzeros(T, 2 * n, n)
 	h = zeros(T, 2 * n)
 	for i ∈ 2:n-1
@@ -213,13 +211,7 @@ function filterConvexPrices(
 		h[n+i] = -max(forward - strikes[i], 0) - tol
 	end
 	h[1] = 1 - tol
-	W = spdiagm(weights)
 	strikesf = strikes
-	# problem = minimize(square(norm(W * (z - callPrices))), G * z <= h)
-	# #solve!(problem, () -> SCS.Optimizer(verbose = 0))
-	# Convex.solve!(problem, () -> COSMO.Optimizer(verbose = false, eps_rel = 1e-8, eps_abs = 1e-8))
-	# #println("problem status is ", problem.status, " optimal value is ", problem.optval)
-	# pricesf = Convex.evaluate(z)
 	amat, aind = convertSparse(copy(-G'))
 	dmat = diagm(1.0 ./ weights)
 	dvec = @. callPrices * weights^2

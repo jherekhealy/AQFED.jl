@@ -139,7 +139,7 @@ function priceEuropean(
     sig = sqrt(u2 - u1^2)
     v2 = log(u2) - 2 * log(u1)
 
-    println(u1, " ", sig, " u3n ", u3n / sig^3, " u4n ", u4n / sig^4)
+    @debug string(u1, " ", sig, " u3n ", u3n / sig^3, " u4n ", u4n / sig^4)
     esig = exp(v2 / 2)
     #now estimate monotonic cubic with same moments.
     function obj!(fvec::Z, c::AbstractArray{W})::Z where {Z,W}
@@ -166,7 +166,7 @@ function priceEuropean(
         #@. a *= u1/m1
         m2 *= (u1 / m1)^2
         m3 *= (u1 / m1)^3
-        println("obj m ", m1, " ", m2, " ", m3)
+        @debug string("obj m ", m1, " ", m2, " ", m3)
         fvec[1] = (m2 - u2) / sig^2
         fvec[2] = (m3 - u3) / sig^3
         fvec
@@ -181,7 +181,7 @@ function priceEuropean(
     c0 = [zero(T), zero(T)]
     measure = GaussNewton.optimize!(obj!, c0, fvec)
     # c0[1] = 0; c0[2]=0
-    println(measure)
+    @debug string(measure)
     b1 = one(T) * sqrt(u1 / esig)
     b2 = c0[1]
     b3 = c0[2]
@@ -189,7 +189,7 @@ function priceEuropean(
     m1 = a[1] * esig + a[2] * esig^4 + a[3] * esig^9
     @. a *= u1 / m1
     p = Collocation.LogPolynomial(Polynomials.Polynomial([zero(T), a[1], a[2], a[3]]), sqrt(v2))
-    println(p, " ", Collocation.stats(p))
+    @debug string(p, " ", Collocation.stats(p))
     #now collocate to find vanilla option price. 
     #realF = Collocation.priceEuropean(p, true, 0.0, u1, discountFactor)    
     return Collocation.priceEuropean(p, isCall, strike, u1, discountFactor)
@@ -312,7 +312,7 @@ function priceEuropean(
     a = b / 2 * log((w) * (w - 1) / ς^2)
     d = sign(η)
     c = d * u1 - exp((1 / (2b) - a) / b)
-    println("u1=",u1,"; u2=",u2,"; u3=",u3,"; ς=", ς ,"; η=",η,"; c=",c)
+    @debug string("u1=",u1,"; u2=",u2,"; u3=",u3,"; ς=", ς ,"; η=",η,"; c=",c)
     if (strike <= c)
         return discountFactor * max(signc * (u1 - strike), 0.0)
     end    

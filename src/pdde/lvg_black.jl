@@ -452,7 +452,7 @@ function calibrateConstantBlackLVG(tte::T, forward::T, strikes::AbstractVector{T
     a0 = atmVol
     minValue = sqrt(2 / tte) / 50
     maxValue = 1.0 / minValue
-    println("forward found ", strikes[s], " min ", minValue, " max ", maxValue)
+    @debug string("forward found ", strikes[s], " min ", minValue, " max ", maxValue)
 
     transform = ClosedTransformation(minValue, maxValue)
 

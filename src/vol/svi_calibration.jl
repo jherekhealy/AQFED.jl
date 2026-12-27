@@ -83,7 +83,7 @@ L= [W C1 D1; C1 C2 E; D1 E D2]
 	#
     result = L \ R
 	catch exc
-		println("L ",L," R ",R, " s ",s, " m ",m)
+		@debug string("L ",L," R ",R, " s ",s, " m ",m)
 	end
 	aTilde = result[1]
 	c = result[2]
