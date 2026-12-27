@@ -146,9 +146,16 @@ function computeLiSOR(
         iterations += 1
         #    println("SORTS ",iterations, " ",abs(v-vOld)," ",abs(c-cEstimate))
     end
-    sigma = v / sqrttte
-    return sigma
+    # The convergence of SORTS is linear: when v stops moving, the remaining error is a multiple of the last step.
+    # One Newton step on the price removes most of it (the vega is norm*sqrt(2/pi)).
+    if isLinearlyConvergent(solver) && abs(v - vOld) <= vTolerance && norm > 0
+        v += (c - cEstimate) / (norm * sqrt(2 / T(pi)))
+    end
+    return v / sqrttte
 end
+
+isLinearlyConvergent(::SORTS) = true
+isLinearlyConvergent(::SORDR) = false
 
 function iterateSOR(solver::SORTS, v, G, alpha)
     return alpha * G + (1 - alpha) * v

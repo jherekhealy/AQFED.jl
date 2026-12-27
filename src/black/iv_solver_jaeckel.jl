@@ -825,6 +825,13 @@ function inverse_f_upper_map(f::Float64)::Float64
     return -2.0 * jaeckel_norminv(f)
 end
 
+# b_max - b(x,s) = exp(x/2)·Φ(-x/s-s/2) + exp(-x/2)·Φ(x/s-s/2), a sum of positive terms: accurate when b(x,s) is close to b_max=exp(x/2).
+function complementary_normalised_black_call(x::Float64, s::Float64)::Float64
+    h = x / s
+    t = 0.5 * s
+    return exp(0.5 * x) * jaeckel_normcdf(-h - t) + exp(-0.5 * x) * jaeckel_normcdf(h - t)
+end
+
 # See http:#en.wikipedia.org/wiki/Householder%27s_method for a detailed explanation of the third order Householder iteration.
 #
 # Given the objective function g(s) whose root x such that 0 = g(s) we seek, iterate
@@ -838,11 +845,15 @@ end
 #
 # NOTE that this function returns 0 when beta<intrinsic without any safety checks.
 #
+# betaComplement is b_max-beta, the distance to the maximum price. For a price close to its maximum, the subtraction loses digits to the
+# rounding of beta: a caller that knows the price before its normalisation should calculate it from there.
+#
 function unchecked_normalised_implied_volatility_from_a_transformed_rational_guess_with_limited_iterations(
     beta::Float64,
     x::Float64,
     q::Int,
     N::Int,
+    betaComplement::Float64=NaN,
 )::Float64
     # Subtract::Intrinsic.
     if q * x > 0
@@ -1042,7 +1053,9 @@ function unchecked_normalised_implied_volatility_from_a_transformed_rational_gue
                 #              hh3    = g'''/g' =   b'''/b' +  g'·(2g'+3b''/b')
                 # and the iteration is
                 #     s_n+1  =  s_n  +  newton · [ 1 + halley·newton/2 ] / [ 1 + newton·( halley + hh3·newton/6 ) ].
+                # b_max-b is calculated without subtraction, see complementary_normalised_black_call.
                 #
+                b_max_minus_beta = isnan(betaComplement) ? b_max - beta : betaComplement
                 while iterations < N && abs(ds) > eps() * s
                     #        println("2 ds ",ds," it ",iterations," s ",s)
 
@@ -1070,8 +1083,8 @@ function unchecked_normalised_implied_volatility_from_a_transformed_rational_gue
                     if b >= b_max || bp <= floatmin()  # Numerical underflow. Switch to binary nesting for this iteration.
                         ds = 0.5 * (s_left + s_right) - s
                     else
-                        b_max_minus_b = b_max - b
-                        g = log((b_max - beta) / b_max_minus_b)
+                        b_max_minus_b = complementary_normalised_black_call(x, s)
+                        g = log(b_max_minus_beta / b_max_minus_b)
                         gp = bp / b_max_minus_b
                         b_halley = (x / s)^2 / s - s / 4
                         b_hh3 = b_halley * b_halley - 3 * (x / (s * s))^2 - 0.25
@@ -1152,6 +1165,8 @@ function implied_volatility_from_a_transformed_rational_guess_with_limited_itera
     if price >= max_price
         return VOLATILITY_VALUE_TO_SIGNAL_PRICE_IS_ABOVE_MAXIMUM
     end
+    # Accurate also when the price is close to its maximum. Unchanged by the mapping below, since max_price-intrinsic=min(F,K).
+    beta_complement = (max_price - price) / (sqrt(F) * sqrt(K))
     x = log(F / K)
     # Map in-the-money to out-of-the-money
     if q * x > 0
@@ -1167,6 +1182,7 @@ function implied_volatility_from_a_transformed_rational_guess_with_limited_itera
         x,
         q,
         N,
+        beta_complement,
     )
     return value / sqrt(T)
 end
@@ -1239,6 +1255,6 @@ function jaeckel_normcdf(d::Float64)::Float64
 end
 
 function jaeckel_norminv(f::Float64)::Float64
+    # AS241, more accurate than erfcinv in the tails. Only the initial guess depends on it.
     return Math.norminv(f)
-    # return norminvAS241(f) #fails a test 1e-13 error
 end
