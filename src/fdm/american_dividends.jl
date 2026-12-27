@@ -2,7 +2,6 @@ export AmericanFDPricer
 using AQFED.TermStructure
 using LinearAlgebra
 using PPInterpolation
-import PPInterpolation: computePP, evaluatePiece, SECOND_DERIVATIVE, C2, Bessel
 import AQFED.American: priceAmerican
 
 #Finite difference pricer of vanilla American options under Black-Scholes with discrete dividends, designed for calibration
@@ -27,7 +26,6 @@ mutable struct AmericanFDPricer{T}
     A::Tridiagonal{T,Vector{T}}
     l::Vector{T}
     ip::Vector{T} #inverse pivots
-    pp::PPInterpolation.PP{3,T,T,Vector{T},Matrix{T},Vector{T},PPInterpolation.LinearAutoExtrapolation}
 end
 
 function AmericanFDPricer(::Type{T} = Float64; nS::Int = 501, nT::Int = 365, nDev = 4, dividendPolicy::DividendPolicy = Liquidator) where {T}
@@ -36,7 +34,7 @@ function AmericanFDPricer(::Type{T} = Float64; nS::Int = 501, nT::Int = 365, nDe
     m = nS + 1
     z() = zeros(T, m)
     return AmericanFDPricer{T}(nS, nT, T(nDev), dividendPolicy, z(), zeros(T, nT), zeros(Int, nT), z(), z(), z(), z(), z(),
-        Tridiagonal(zeros(T, m - 1), zeros(T, m), zeros(T, m - 1)), z(), z(), PPInterpolation.PP(3, T, T, m))
+        Tridiagonal(zeros(T, m - 1), zeros(T, m), zeros(T, m - 1)), z(), z())
 end
 
 Base.similar(p::AmericanFDPricer{T}) where {T} = AmericanFDPricer(T, nS = p.nS, nT = p.nT, nDev = p.nDev, dividendPolicy = p.dividendPolicy)
@@ -117,7 +115,6 @@ end
 function ensureGridSize!(p::AmericanFDPricer{T}, m::Int) where {T}
     if size(p.A, 1) != m
         p.A = Tridiagonal(zeros(T, m - 1), zeros(T, m), zeros(T, m - 1))
-        p.pp = PPInterpolation.PP(3, T, T, m)
     end
 end
 
@@ -181,14 +178,12 @@ function priceAmerican(p::AmericanFDPricer{T}, market::DiscreteDividendMarket{T}
             jumpDividend!(p, m, dividends[p.exDividendIndex[k]])
         end
     end
-    xm = view(x, 1:m)
-    computePP(p.pp, xm, view(v, 1:m), SECOND_DERIVATIVE, zero(T), SECOND_DERIVATIVE, zero(T), C2())
-    return PPInterpolation.evaluate(p.pp, spot)
+    return makeCubicPP(view(x, 1:m), view(v, 1:m), C2())(spot)
 end
 
 #V(t⁻,S) = V(t⁺,S-D), floored by the exercise value. Linear extrapolation below the grid.
 function jumpDividend!(p::AmericanFDPricer{T}, m::Int, dividend::Dividend{T}) where {T}
-    x, v, lb, xNew, pp = p.x, p.v, p.lb, p.xNew, p.pp
+    x, v, lb, xNew = p.x, p.v, p.lb, p.xNew
     @inbounds for i = 1:m
         xNew[i] = if dividend.isProportional
             x[i] * (1 - dividend.amount)
@@ -203,7 +198,7 @@ function jumpDividend!(p::AmericanFDPricer{T}, m::Int, dividend::Dividend{T}) wh
             end
         end
     end
-    computePP(pp, view(x, 1:m), view(v, 1:m), SECOND_DERIVATIVE, zero(T), SECOND_DERIVATIVE, zero(T), Bessel())
+    pp = makeCubicPP(view(x, 1:m), view(v, 1:m), Bessel())
     slope = (v[2] - v[1]) / (x[2] - x[1])
     v1 = v[1]
     j = 1
