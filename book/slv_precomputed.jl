@@ -12,11 +12,18 @@
 #   * leverage L² = LV/E[V|S]: log-PCHIP in y
 #   * production MC: leverage spline lookup only
 #
-# Assumes the existing project already defines:
-#   HestonModel, GridConfig{QE}, MCPayoff, Curve, ConstantRateCurve,
-#   BrownianBridgeConstruction, norminv, skipTo!, next!,
-#   _obs_indices, _record_observation!, _store_payoff!,
-#   _check_nan, _mc_summary, dimensionOut.
+# Alternative to the leverage of src/mc/hestonlv.jl, which evaluates the local variance and E[V|S] during the simulation.
+# Compared in ch09_slv_precomputed.jl.
+# ============================================================================
+module SLVPrecomputed
+
+import AQFED.Math: norminv, norminv!
+import AQFED.Random: next!, skipTo!
+import AQFED.TermStructure: HestonModel, discountFactor, logForward, varianceByLogmoneyness
+import AQFED.MonteCarlo: GridConfig, QE, MCPayoff, BrownianBridgeConstruction, transform!, dimensionOut,
+	_obs_indices, _record_observation!, _store_payoff!, _check_nan
+using Statistics
+
 export SLVConfig, PreparedSLV, prepareSLV, simulateIterSLV, calibrateSLV!, precomputeSLVLocalVariance, precomputeSLVLeverage
 
 Base.@kwdef struct SLVConfig
@@ -1697,7 +1704,7 @@ function simulateIterSLV(
 		)
 	end
 
-	return _mc_summary(
-		payoffValues,
-	)
+	return vec(mean(payoffValues, dims = 2)), vec(std(payoffValues, dims = 2)) ./ sqrt(nSim)
 end
+
+end # module

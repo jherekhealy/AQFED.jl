@@ -21,6 +21,7 @@ julia book/figure_index.jl                               # book/FIGURES.md: figu
 | `BookTools.jl` | paths, `readtable` for the persisted text tables, Makie theme, `@figure` / `@compute` registries, plot helpers |
 | `chNN_<topic>.jl` | figures (`@figure "pdf name"`) and computations (`@compute "name"`) of chapter NN |
 | `smile_methods.jl` | smile interpolation methods of chapter 7 behind a common interface (price, density, implied vol) |
+| `slv_precomputed.jl` | stochastic local volatility with the leverage precomputed on a grid of log-moneyness, compared with the particle method of the library in `ch09_slv_precomputed.jl` |
 | `data/` | persisted inputs of the figures: tables of earlier studies, and the CSV files written by the computations |
 | `legacy/` | the former notebooks (`eqd_book.jl`, studies formerly in `test/`), kept for reference |
 | `legacy/rqmc_*_study.jl`, `legacy/slv_*.jl` | former stand-alone experiments without a figure of the book: Brownian bridge and PCA on the GBM (it does not work with the Black model, a single Gaussian is used), Asian sequences, Hok and Kucherenko reproduction, SLV drafts. Not updated for the current API |

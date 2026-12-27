@@ -68,6 +68,7 @@ module TermStructure
 include("ts/surface.jl")
 include("ts/svi.jl")
 include("ts/curve.jl")
+include("ts/variancecurve.jl")
 include("ts/lv.jl")
 include("ts/heston.jl")
 include("ts/schobelzhu.jl")
