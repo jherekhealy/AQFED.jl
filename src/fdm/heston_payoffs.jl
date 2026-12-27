@@ -157,7 +157,7 @@ function estimateVVIX(p::VIXFDM2DPayoff, S, V, forwardVIX, spot, v0; truncationS
 	strikes = p.strikesVIX[start:end]
 	variance = 0.0
 	for (k, strike, width) ∈ zip(start:n, strikes, _strikeWidths(strikes))
-		price = Dierckx.evaluate(Spline2D(S, V, p.value[strike > forwardVIX ? k : k + n]), spot, v0)
+		price = gridValue(S, V, p.value[strike > forwardVIX ? k : k + n], spot, v0)
 		variance += price * width / strike^2
 	end
 	return sqrt((2 * variance - (forwardVIX / strike0 - 1)^2) / p.maturityVIX)
@@ -169,4 +169,4 @@ end
 Volatility of the VIX replicated at each node of the grid, and interpolated at (`spot`, `v0`).
 """
 estimateVVIXFull(p::VIXFDM2DPayoff, S, V, spot, v0) =
-	Dierckx.evaluate(Spline2D(S, V, _replicatedVolatility(p.value, p.strikesVIX, p.maturityVIX)), spot, v0)
+	gridValue(S, V, _replicatedVolatility(p.value, p.strikesVIX, p.maturityVIX), spot, v0)

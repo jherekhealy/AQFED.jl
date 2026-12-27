@@ -4,7 +4,6 @@ using Distributions
 using LinearAlgebra
 using SparseArrays
 using PPInterpolation
-using Dierckx #2D Spline
 
 const EXPONENTIAL_FITTINGS = ("None", "Partial Exponential Fitting", "UpwindingThreshold", "Full", "FullUpwind", "Foulon", "OSullivan")
 
@@ -291,6 +290,20 @@ function _varianceQuantile(p::HestonParams, T, tail)
 	return quantile(NoncentralChisq(4 * κ * p.θ / σ2, p.v0 * scale), 1 - tail) * exp(-κ * T) / scale
 end
 
+_notAKnotSpline(x, y) = makeCubicPP(x, y, C2(), left = NotAKnot(), right = NotAKnot())
+
+"""
+	gridValue(S, V, F, spot, v)
+
+Interpolation at (`spot`, `v`) of the values `F[i, j]` at the nodes `S[i]` and `V[j]`, by a cubic spline in each direction, with
+not-a-knot end conditions. Outside the grid, it is the value at the closest boundary.
+"""
+function gridValue(S, V, F, spot, v)
+	s = clamp(spot, S[1], S[end])
+	alongV = [_notAKnotSpline(S, F[:, j])(s) for j ∈ eachindex(V)]
+	return _notAKnotSpline(V, alongV)(clamp(v, V[1], V[end]))
+end
+
 """
 	priceFDM2D(payoff, p::HestonParams, spot, forecastCurve, discountCurve, N; kwargs...)
 
@@ -299,7 +312,7 @@ matrices of the payoff. `forecastCurve(t)` and `discountCurve(t)` are the discou
 for the rate r. The rates of each time step are read from the curves.
 
 Return the spot nodes `S`, the variance nodes `V` and the values on the grid. The price is the interpolation at the spot and
-at the initial variance, for example `Dierckx.evaluate(Spline2D(S, V, values[1]), spot, p.v0)`.
+at the initial variance, for example `gridValue(S, V, values[1], spot, p.v0)`.
 
 # Arguments
 - `method`: time stepping, `"RKG2"` (explicit), `"HV"` or `"TRBDF2"` (ADI), or `"EU"` (implicit Euler).

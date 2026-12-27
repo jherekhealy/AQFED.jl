@@ -1,9 +1,8 @@
 using AQFED, Test
-import AQFED.FDM: priceFDM2D, VanillaFDM2DPayoff, VanillaAmericanFDM2DPayoff, BermudanFDM2DPayoff
+import AQFED.FDM: priceFDM2D, gridValue, VanillaFDM2DPayoff, VanillaAmericanFDM2DPayoff, BermudanFDM2DPayoff
 import AQFED.TermStructure: HestonModel, HestonParams, ConstantRateCurve, discountFactor
 import AQFED.Black: blackScholesFormula
 import CharFuncPricing
-import Dierckx: Spline2D, evaluate
 
 # Bilinear interpolation of the PDE grid at (spot, v).
 function fdmGridValue(S, V, F, s, v)
@@ -115,6 +114,14 @@ end
     @test_throws ArgumentError FDM.sinhAxis(0.0, 300.0, 40, 400.0, 25.0, centerOnNode=true)
 end
 
+@testset "Interpolation on the PDE grid" begin
+    S, V = [0.0, 1.0, 2.5, 3.0, 4.2, 5.0], [0.0, 0.1, 0.25, 0.5, 0.6]
+    f(s, v) = (1 + s - 0.3s^3) * (2 - v + 4v^3)
+    F = [f(s, v) for s in S, v in V]
+    @test all(gridValue(S, V, F, s, v) ≈ f(s, v) for s in 0:0.31:5, v in 0:0.07:0.6) #exact for cubic polynomials
+    @test gridValue(S, V, F, 6.0, -0.1) ≈ f(5.0, 0.0) #constant outside
+end
+
 @testset "Heston PDE sinh spot grid, rates and arguments" begin
     FDM = AQFED.FDM
     spot, T = 100.0, 1.0
@@ -125,7 +132,7 @@ end
     function price(p, K, T, fc, dc; M=101, L=51, N=40, kwargs...)
         payoff = VanillaFDM2DPayoff(T, [K], [false], [zeros(M, L)])
         S, V, vals = priceFDM2D(payoff, p, spot, fc, dc, N; exponentialFitting="Partial Exponential Fitting", kwargs...)
-        return evaluate(Spline2D(S, V, vals[1]), spot, p.v0)
+        return gridValue(S, V, vals[1], spot, p.v0)
     end
     fc, dc = flat(0.02), flat(0.03)
     for K in (80.0, 100.0, 130.0)
@@ -160,7 +167,7 @@ end
         S, V, vals = priceFDM2D(payoff, params, spot, forwardCurve, rateCurve, 40; method=method, sDisc="Sinh",
             exponentialFitting="Partial Exponential Fitting")
         # the rate is zero after 0.5: early exercise and holding are worth the same, K exp(-0.05) - S
-        @test evaluate(Spline2D(S, V, vals[1]), spot, params.v0) ≈ 200 * exp(-0.05) - spot atol = 5e-2
+        @test gridValue(S, V, vals[1], spot, params.v0) ≈ 200 * exp(-0.05) - spot atol = 5e-2
     end
 
     @test_throws ArgumentError price(params, 100.0, T, fc, dc; method="RKG")
@@ -217,7 +224,7 @@ end
         payoff = VanillaFDM2DPayoff(1.0, [K], [false], [zeros(M, L)])
         S, V, vals = priceFDM2D(payoff, params, 100.0, one1, one1, 40; method="HV", Smax=250.0, smoothing=smoothing)
         ref = CharFuncPricing.priceEuropean(CharFuncPricing.ALCharFuncPricer(CharFuncPricing.DefaultCharFunc(params)), false, K, 100.0, 1.0, 1.0)
-        return evaluate(Spline2D(S, V, vals[1]), 100.0, 0.04) - ref
+        return gridValue(S, V, vals[1], 100.0, 0.04) - ref
     end
     h = 250.0 / (M - 1)
     raw, smoothed = [[err(100.0 + d * h, s) for d in (0.0, 0.25, 0.5, 0.75)] for s in ("None", "Kreiss")]
@@ -238,7 +245,7 @@ end
         payoff = vixPayoff()
         S, V, vals = priceFDM2D(payoff, vixParams, 1.0, one1, one1, 40; method="HV", sDisc="Exp", Sdev=6, smoothing=smoothing,
             exponentialFitting="Partial Exponential Fitting")
-        return evaluate(Spline2D(S, V, vals[k]), 1.0, 0.029)
+        return gridValue(S, V, vals[k], 1.0, 0.029)
     end
     for smoothing in ("None", "Averaging", "Kreiss")
         # call minus put is linear in the strike, with a slope of minus the discount factor
